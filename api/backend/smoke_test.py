@@ -5,8 +5,8 @@ import uuid
 from datetime import date
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
-from api.backend.config import DATA, required
 import os
+from config import DATA, required
 
 def unpack(result):
     if result.isError: raise RuntimeError(str(result.content))
@@ -26,7 +26,11 @@ async def main():
         async with ClientSession(read,write) as session:
             await session.initialize()
             names={t.name for t in (await session.list_tools()).tools}
-            assert {'verify_guest','get_reservation','get_apartment','search_knowledge'}<=names,names
+            assert {
+                'verify_guest','get_reservation','get_apartment','search_knowledge',
+                'start_support_case','record_case_step','resolve_case','escalate_case',
+                'queue_guest_update','get_case_status',
+            }<=names,names
             assert not unpack(await session.call_tool('get_apartment',{}))['ok']
             assert not unpack(await session.call_tool('verify_guest',{'booking_reference':ref,'last_name':'not-the-guest'}))['ok']
             assert unpack(await session.call_tool('verify_guest',{'booking_reference':ref,'last_name':surname}))['ok']

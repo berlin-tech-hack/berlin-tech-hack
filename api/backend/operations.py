@@ -3,6 +3,8 @@ import re
 import time
 import unicodedata
 from datetime import date
+from case_store import CaseStoreError
+from playbooks import playbook as get_playbook, render_step
 
 # Explicitly reviewed guest-safe summaries of specific source revisions. No raw
 # knowledge articles, access codes, staff contacts, or future scenarios returned.
@@ -25,8 +27,8 @@ def err(msg, code=None, **details):
     return result
 
 class Operations:
-    def __init__(self, repo, snapshot_date):
-        self.repo=repo; self.snapshot_date=date.fromisoformat(snapshot_date[:10]); self.sessions={}; self.attempts={}
+    def __init__(self, repo, snapshot_date, case_store=None):
+        self.repo=repo; self.snapshot_date=date.fromisoformat(snapshot_date[:10]); self.case_store=case_store; self.sessions={}; self.attempts={}
     def verify(self, call_id, booking_reference, last_name):
         if call_id in self.sessions and self.sessions[call_id][1]>time.monotonic():
             return err('Already verified for this call; cannot switch reservations.')
@@ -93,3 +95,163 @@ class Operations:
             if score: hits.append((score,{'article_id':aid,'title':rev.get('title'),'revision':reviewed[0],'guidance':reviewed[2],'review_status':'demo summary; validate with Arbio'}))
         hits.sort(key=lambda x:(-x[0],x[1]['article_id']))
         return {'ok':True,'matches':[hit[1] for hit in hits[:3]],'note':'If no matching reviewed guidance, ask clarifying questions or refer to human support. Do not invent actions.'}
+
+    def _workflow_ready(self):
+        return self.case_store is not None
+
+    @staticmethod
+    def _public_case(case):
+        return {key:case.get(key) for key in ('id','issue_type','status','current_step','created_at','updated_at')}
+
+    @staticmethod
+    def _masked_email(value):
+        local, separator, domain=str(value or '').partition('@')
+        if not separator or not local or not domain: return None
+        return local[:1]+'***@'+domain
+
+    def _owned_case(self,call_id,case_id):
+        booking=self._booking(call_id)
+        if not booking: return None,None,err('Verify the guest first.',code='verification_required')
+        if not self._workflow_ready(): return None,None,err('Case workflow is unavailable.',code='workflow_unavailable')
+        case=self.case_store.get_case(str(case_id or '').strip())
+        if not case or case['reservation_id']!=booking['resourceId']:
+            return None,None,err('Support case not found for this reservation.',code='case_not_found')
+        return booking,case,None
+
+    def start_case(self,call_id,issue_type):
+        booking=self._booking(call_id)
+        if not booking: return err('Verify the guest first.',code='verification_required')
+        if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')
+        book=get_playbook(issue_type)
+        if not book: return err('Only the reviewed Wi-Fi workflow is available in this milestone.',code='unsupported_issue')
+        chain=self._hierarchy(booking)
+        if not chain: return err('Apartment data unavailable.',code='apartment_unavailable')
+        profile=chain[0].get('profile') or {}; wifi=profile.get('wifiDetails') or {}
+        case,created=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],book,call_id)
+        context={'ssid':wifi.get('ssid'),'router_location':wifi.get('routerLocation')}
+        next_step=render_step(book,case['current_step'],context) if case['status']=='open' else None
+        if case['status']=='escalated':
+            note='This case is already escalated. Call get_case_status and do not repeat troubleshooting or create another ticket.'
+        elif next_step:
+            note='Follow this one step and record the caller’s actual outcome; never invent or skip outcomes.'
+        else:
+            note='All workflow steps are recorded. Call get_case_status before resolving or escalating from the recorded outcome.'
+        return {
+            'ok':True,
+            'created':created,
+            'case':self._public_case(case),
+            'playbook':{'id':book['id'],'version':book['version'],'title':book['title'],'goal':book['goal']},
+            'next_step':next_step,
+            'note':note,
+        }
+
+    def record_case_step(self,call_id,case_id,step_id,outcome,notes=''):
+        booking,case,failure=self._owned_case(call_id,case_id)
+        if failure: return failure
+        if case['status']!='open': return err('This support case is no longer open.',code='case_not_open')
+        book=get_playbook(case['issue_type']); index=case['current_step']
+        requested_id=str(step_id or '').strip()
+        requested_index=next((position for position,step in enumerate(book['steps']) if step['id']==requested_id),None)
+        expected=render_step(book,index,{})
+        if requested_index is None or requested_index>index:
+            return err('Record only the current playbook step.',code='step_out_of_order',expected_step=expected['id'] if expected else None)
+        current=render_step(book,requested_index,{})
+        normalized=str(outcome or '').strip().casefold()
+        if normalized not in current['allowed_outcomes']:
+            return err('Outcome is not allowed for this playbook step.',code='invalid_outcome',allowed_outcomes=current['allowed_outcomes'])
+        clean_notes=' '.join(str(notes or '').split())[:300]
+        next_index=requested_index+1
+        if normalized in ('unsafe_or_unreachable','declined'):
+            next_index=len(book['steps'])
+        try:
+            updated,replayed=self.case_store.record_step(case['id'],requested_index,next_index,current['id'],normalized,clean_notes)
+        except CaseStoreError as exc:
+            return err(str(exc),code=exc.code)
+        chain=self._hierarchy(booking); profile=(chain[0].get('profile') or {}) if chain else {}; wifi=profile.get('wifiDetails') or {}
+        next_step=render_step(book,updated['current_step'],{'ssid':wifi.get('ssid'),'router_location':wifi.get('routerLocation')})
+        recommended=None
+        if replayed: recommended='This outcome was already recorded. Continue with the returned next step without repeating it.'
+        elif normalized=='resolved': recommended='Call resolve_case with a concise description of what worked.'
+        elif normalized in ('unresolved','unsafe_or_unreachable','declined') or next_step is None:
+            recommended='If the guest confirms the issue remains unresolved, call escalate_case once.'
+        return {'ok':True,'replayed':replayed,'case':self._public_case(updated),'recorded':{'step_id':current['id'],'outcome':normalized},
+                'next_step':next_step,'recommended_action':recommended}
+
+    def resolve_support_case(self,call_id,case_id,resolution):
+        _,case,failure=self._owned_case(call_id,case_id)
+        if failure: return failure
+        clean=' '.join(str(resolution or '').split())[:500]
+        if len(clean)<5: return err('Provide a concise resolution describing what worked.',code='resolution_required')
+        if case['status']!='resolved':
+            detail=self.case_store.detail(case['id'])
+            outcomes={event['step_id']:event['payload'].get('outcome') for event in detail['events'] if event['event_type']=='playbook_step'}
+            if outcomes.get('retest_connection')!='resolved':
+                return err('Record the guest-confirmed successful retest before resolving the case.',code='successful_retest_required')
+        try:
+            updated,changed=self.case_store.resolve_case(case['id'],clean)
+        except CaseStoreError as exc:
+            return err(str(exc),code=exc.code)
+        return {'ok':True,'changed':changed,'case':self._public_case(updated),'message':'Case resolved. Do not create a ticket.'}
+
+    def escalate_support_case(self,call_id,case_id,summary):
+        booking,case,failure=self._owned_case(call_id,case_id)
+        if failure: return failure
+        clean=' '.join(str(summary or '').split())[:500]
+        if len(clean)<10: return err('Provide a concise factual escalation summary.',code='summary_required')
+        book=get_playbook(case['issue_type']); detail=self.case_store.detail(case['id'])
+        attempted=[]
+        terminal_outcome=None
+        for event in detail['events']:
+            if event['event_type']=='playbook_step':
+                terminal_outcome=event['payload'].get('outcome')
+                attempted.append(f"{event['step_id']}={terminal_outcome}")
+        if not detail['ticket'] and terminal_outcome not in ('unresolved','unsafe_or_unreachable','declined'):
+            return err('Complete the reviewed workflow and record that the problem remains unresolved before escalation.',code='unresolved_workflow_required')
+        title=f"Wi-Fi support needed — {booking.get('listingName') or 'verified apartment'}"
+        description=(f"Verified reservation {booking['resourceId']}. Safe steps attempted: "
+                     f"{', '.join(attempted) if attempted else 'none recorded'}. Guest-facing summary: {clean}")
+        escalation=book['escalation']
+        try:
+            ticket,created=self.case_store.escalate_case(case['id'],escalation['team'],escalation['priority'],title,description,clean)
+        except CaseStoreError as exc:
+            return err(str(exc),code=exc.code)
+        return {'ok':True,'created':created,'case_id':case['id'],
+                'ticket':{key:ticket[key] for key in ('id','team','priority','status','title')},
+                'message':'Maintenance ticket is open. Offer to queue an email confirmation; do not claim it was sent.'}
+
+    def queue_guest_update(self,call_id,case_id,update_type,consent_confirmed):
+        booking,case,failure=self._owned_case(call_id,case_id)
+        if failure: return failure
+        if consent_confirmed is not True:
+            return err('Ask the guest for explicit email consent before queuing an update.',code='consent_required')
+        if str(update_type or '').strip()!='ticket_created':
+            return err('Only the ticket_created email template is approved.',code='unsupported_update')
+        email=(booking.get('guest') or {}).get('email','').strip()
+        if '@' not in email: return err('No valid email is stored for this reservation.',code='email_unavailable')
+        detail=self.case_store.detail(case['id']); ticket=detail['ticket'] if detail else None
+        if not ticket: return err('Create the ticket before queuing its confirmation.',code='ticket_required')
+        subject='Arbio support case update'
+        body=(f"We opened maintenance ticket {ticket['id']} for the Wi-Fi issue at "
+              f"{booking.get('listingName') or 'your apartment'}. Its current status is open. "
+              "Arbio support will provide another update when the status changes.")
+        try:
+            update,created=self.case_store.queue_update(case['id'],'ticket_created',email,subject,body)
+        except CaseStoreError as exc:
+            return err(str(exc),code=exc.code)
+        return {'ok':True,'created':created,'update':{'id':update['id'],'channel':update['channel'],
+                'recipient':self._masked_email(update['recipient']),'status':update['status'],'subject':update['subject']},
+                'message':'Email is queued in the demo outbox; it has not been delivered.'}
+
+    def case_status(self,call_id,case_id):
+        _,case,failure=self._owned_case(call_id,case_id)
+        if failure: return failure
+        detail=self.case_store.detail(case['id'])
+        events=[]
+        for event in detail['events']:
+            details={} if event['event_type']=='case_started' else event['payload']
+            events.append({'type':event['event_type'],'step_id':event['step_id'],'details':details,'created_at':event['created_at']})
+        ticket=detail['ticket']
+        public_ticket={key:ticket[key] for key in ('id','team','priority','status','title','created_at','updated_at')} if ticket else None
+        updates=[{'id':item['id'],'type':item['update_type'],'channel':item['channel'],'recipient':self._masked_email(item['recipient']),
+                  'status':item['status'],'created_at':item['created_at']} for item in detail['guest_updates']]
+        return {'ok':True,'case':self._public_case(detail['case']),'events':events,'ticket':public_ticket,'guest_updates':updates}

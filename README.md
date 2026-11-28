@@ -1,6 +1,6 @@
 # Arbio — ClickHouse + MCP + LiveKit
 
-Three-step milestone: import the actual fictional Arbio dataset, expose four guest-scoped tools over MCP, and connect them to your existing voice pipeline. Gemini 3.8 Flash (LiveKit Inference) is the text LLM; direct Gradium remains TTS; Deepgram remains STT. No second LLM, fine-tuning, or vector database.
+Backend-first vertical slice for Arbio guest support: import the fictional Arbio dataset, verify a caller, run a reviewed Wi-Fi playbook, resolve the issue or create one maintenance ticket, and optionally queue a consented email confirmation. Gemini 3.8 Flash (LiveKit Inference) is the text LLM; direct Gradium remains TTS; Deepgram remains STT. No second LLM, fine-tuning, or vector database.
 
 ## Run on your Mac
 
@@ -41,7 +41,7 @@ Terminal 1, from project root:
 bash run-mcp.sh
 ```
 
-Endpoint: `http://127.0.0.1:8000/mcp` (Streamable HTTP, local only). Tools:
+Endpoint: `http://127.0.0.1:8000/mcp` (Streamable HTTP, local only). Retrieval tools:
 
 | Tool | Model-supplied arguments | Result |
 |---|---|---|
@@ -50,7 +50,20 @@ Endpoint: `http://127.0.0.1:8000/mcp` (Streamable HTTP, local only). Tools:
 | `get_apartment` | none | unit name, city, Wi-Fi SSID, router location |
 | `search_knowledge` | `query` | up to three relevant scoped reviewed summaries |
 
-The MCP API bearer token and random call ID are set by the client, not the LLM. They are checked for every tool invocation. Verification is stored server-side per call for 30 minutes. The reader is granted SELECT on the four query tables only. No raw SQL tool is exposed. Booking reference plus surname is only a mock check; it is not sufficient authentication in a real guest system. No access codes, Wi-Fi passwords, contact details, raw operational notes or scenario events are returned. Knowledge is intentionally restricted to six manually reviewed article summaries and matching revision/link scope; other articles are not exposed yet. No write tools or real escalation yet. Treat all summaries as draft guidance to validate with Arbio.
+Workflow tools:
+
+| Tool | Model-supplied arguments | Result |
+|---|---|---|
+| `start_support_case` | `issue_type` (`wifi`) | creates or resumes the reservation's active Wi-Fi case and returns one next step |
+| `record_case_step` | `case_id`, `step_id`, `outcome`, `notes` | records an allowlisted outcome in order and returns the next step |
+| `resolve_case` | `case_id`, `resolution` | closes a guest-confirmed successful case without a ticket |
+| `escalate_case` | `case_id`, `summary` | creates or returns exactly one maintenance ticket |
+| `queue_guest_update` | `case_id`, `update_type`, `consent_confirmed` | queues one ticket confirmation in the demo email outbox |
+| `get_case_status` | `case_id` | resumes the case with its timeline, ticket, and update status |
+
+The MCP API bearer token and random call ID are set by the client, not the LLM. They are checked for every tool invocation. Verification is stored server-side per call for 30 minutes. Booking reference plus surname is only a mock check; it is not sufficient authentication in a real guest system. No access codes, Wi-Fi passwords, contact details, raw operational notes, or scenario events are returned to the model. Knowledge is intentionally restricted to manually reviewed article summaries and matching revision/link scope; other articles are not exposed yet.
+
+ClickHouse remains read-only at runtime and holds the imported source snapshot. Mutable workflow state lives transactionally in `api/state/cases.sqlite3`: cases, append-only case events, tickets, and a guest-update outbox. Retrying the same case step, escalation, or update does not create duplicates. The email action is deliberately an outbox simulation: it requires explicit consent, stores the booking email server-side, returns only a masked address, and never sends or claims delivery.
 
 ### 3 — Test without calling your phone
 
@@ -60,7 +73,7 @@ Terminal 2, from project root, while MCP is running:
 api/backend/.venv/bin/python api/backend/smoke_test.py
 ```
 
-This tests real database queries and MCP discovery, failure before verification, incorrect surname, successful verification, scoped retrieval, and isolation across two independent call IDs. It prints a fictional booking reference and surname selected from an active snapshot reservation. Use those exact details during your phone demo. It does not call Gemini, LiveKit, or Gradium.
+This tests real database queries and all ten MCP tool definitions, failure before verification, incorrect surname, successful verification, scoped retrieval, and isolation across two independent call IDs. It prints a fictional booking reference and surname selected from an active snapshot reservation. Use those exact details during your phone demo. It does not modify case state or call Gemini, LiveKit, or Gradium.
 
 ### 4 — Connect the working voice agent
 
@@ -97,7 +110,15 @@ Then restart your existing worker normally. This creates a separate MCP client w
 
 ### 5 — Phone demo
 
-Call the existing LiveKit number. Say: “I'm having trouble with Wi-Fi.” When asked, provide the fictional booking reference and surname printed by the smoke test. The agent should retrieve the reservation and apartment, search for applicable guidance, and give a grounded answer (or acknowledge missing information). Terminal 1 should show `verify_guest ok=True`, `get_reservation ok=True`, `get_apartment ok=True` and a `search_knowledge matches=...` line. The agent should still show `GRADIUM TTS` metrics. No ticket will actually be created in this version. Some bookings have no relevant reviewed article; this is intentional, and the agent should not fabricate instructions.
+Call the existing LiveKit number. Say: “I'm having trouble with Wi-Fi.” When asked, provide the fictional booking reference and surname printed by the smoke test. The agent should retrieve the apartment and then ask one reviewed troubleshooting question at a time. Terminal 1 should show `verify_guest ok=True`, `start_support_case ok=True`, and one `record_case_step` line per answer.
+
+For the success path, say the connection works after the final retest. The case should become `resolved` with no ticket. For the escalation path, say it is still offline after the safe steps. The agent should create one open maintenance ticket, tell you its owner, and offer an email confirmation. Agreeing queues the email; it does not send it. Repeating the request returns the existing ticket/update rather than duplicating it. Inspect the local state with:
+
+```bash
+sqlite3 api/state/cases.sqlite3 'SELECT id, issue_type, status, summary FROM cases;'
+sqlite3 api/state/cases.sqlite3 'SELECT id, team, priority, status, title FROM tickets;'
+sqlite3 api/state/cases.sqlite3 'SELECT id, update_type, status, recipient FROM guest_updates;'
+```
 
 ## Tests and limitations
 
@@ -107,7 +128,9 @@ Run offline unit tests (no external dependencies):
 python3 -m unittest discover -s api/tests -v
 ```
 
-Verified locally: Python compilation, shell syntax and five unit tests using a fixture repository. The imported upstream snapshot is not immutable, so refreshing it may expose schema drift that requires code changes. This is a local hackathon prototype, not a production-ready authorization system. Before real use: strong authentication, scoped DB views/PII protection, rate limits across sessions, TLS and authenticated remote MCP transport, operational policy approval, durable case state, transactional ticket writes, and tests for interruption/idempotency. Disable or appropriately configure session recording for real guests; LiveKit logs may contain transcripts and caller numbers.
+Verified locally: Python compilation, shell syntax, module imports in both virtual environments, and eight unit tests covering retrieval, isolation, ordered workflow execution, retries, resolution, escalation, persistence, and consent-gated updates. The imported upstream snapshot is not immutable, so refreshing it may expose schema drift that requires code changes.
+
+This is a local hackathon prototype, not a production-ready authorization or ticketing system. The reviewed automation currently covers only Wi-Fi connectivity. The ticket is local rather than integrated with a real maintenance platform, and the email outbox has no delivery worker. Before real use: strong authentication, database encryption/retention rules for PII, rate limits across sessions, TLS and authenticated remote MCP transport, Arbio-approved playbooks and escalation SLAs, real team ownership/status synchronization, and a monitored email provider. Disable or appropriately configure session recording for real guests; LiveKit logs may contain transcripts and caller numbers.
 
 ## Sources
 - https://github.com/Namainchick/arbio-bbh-2026/tree/main/data
@@ -117,4 +140,4 @@ Verified locally: Python compilation, shell syntax and five unit tests using a f
 
 ## Next milestone
 
-Add validated issue playbooks, smart lock diagnostics and a ticket state machine with safe write tools. ClickHouse remains the retrieval and event-history store; consider a transactional store for authoritative mutable ticket state. No vector database until retrieval evaluation demonstrates the need.
+Connect the existing frontend case board to a small read API over the SQLite workflow state, then add one more mentor-reviewed playbook (heating or lockout) and ticket status updates. Keep ClickHouse for source retrieval and SQLite—or a production transactional database—for authoritative mutable workflow state. No vector database until retrieval evaluation demonstrates the need.
