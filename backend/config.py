@@ -1,0 +1,19 @@
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(ROOT / '.env')
+DATA = Path(os.getenv('ARBIO_DATA_DIR', str(ROOT / 'data'))).expanduser().resolve()
+
+def required(key):
+    value = os.getenv(key, '').strip()
+    if not value:
+        raise RuntimeError(f'Missing {key}; run setup.sh')
+    return value
+
+def db(readonly=True):
+    import clickhouse_connect
+    return clickhouse_connect.get_client(host=os.getenv('CH_HOST','127.0.0.1'),
+        port=int(os.getenv('CH_PORT','8123')), username='arbio_reader' if readonly else 'arbio',
+        password=required('CH_READER_PASSWORD' if readonly else 'CH_PASSWORD'), database='arbio',
+        autogenerate_session_id=False)
