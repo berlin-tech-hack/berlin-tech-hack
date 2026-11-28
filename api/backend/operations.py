@@ -2,7 +2,8 @@
 import re
 import time
 import unicodedata
-from datetime import date
+from datetime import date, datetime, time as clock_time, timedelta, timezone
+from zoneinfo import ZoneInfo
 from case_store import CaseStoreError
 from playbooks import escalation_policy, outcome_policy, playbook as get_playbook, render_step
 
@@ -28,7 +29,12 @@ def err(msg, code=None, **details):
 
 class Operations:
     def __init__(self, repo, snapshot_date, case_store=None):
-        self.repo=repo; self.snapshot_date=date.fromisoformat(snapshot_date[:10]); self.case_store=case_store; self.sessions={}; self.attempts={}
+        self.repo=repo
+        parsed=datetime.fromisoformat(snapshot_date)
+        if parsed.tzinfo is None: parsed=parsed.replace(tzinfo=timezone.utc)
+        self.snapshot_at=parsed
+        self.snapshot_date=parsed.date()
+        self.case_store=case_store; self.sessions={}; self.attempts={}
     def verify(self, call_id, booking_reference, last_name):
         if call_id in self.sessions and self.sessions[call_id][1]>time.monotonic():
             return err('Already verified for this call; cannot switch reservations.')
@@ -77,7 +83,147 @@ class Operations:
         profile=chain[0].get('profile') or {}; wifi=profile.get('wifiDetails') or {}
         return {'ok':True,'name':profile.get('name'),'city':next((x.get('city') for x in chain if x.get('layer')=='city'),None),
                 'wifi':{'ssid':wifi.get('ssid'),'router_location':wifi.get('routerLocation')},
-                'snapshot_date':str(self.snapshot_date),'note':'Wi-Fi password, entry codes and raw operational notes intentionally withheld in demo.'}
+                'snapshot_date':str(self.snapshot_date),'note':'Use the dedicated verified tools for Wi-Fi credentials and access instructions. Raw operational notes remain withheld.'}
+
+    def _audit(self,call_id,booking,action,resource_id):
+        if self.case_store:
+            self.case_store.audit_access(call_id,booking['resourceId'],action,str(resource_id or booking['unitResourceId']))
+
+    @staticmethod
+    def _access_steps(chain, backup=False):
+        steps=[]
+        for node in reversed(chain):
+            for step in (node.get('accessInfo') or {}).get('checkInSteps') or []:
+                lock=step.get('lock') or {}
+                is_backup=lock.get('classification')=='backup'
+                if is_backup != backup: continue
+                methods=[]
+                for method in step.get('accessMethods') or []:
+                    instruction=' '.join(str(method.get('instructions') or '').split())
+                    if instruction:
+                        methods.append({'type':method.get('type'),'instructions':instruction})
+                if methods:
+                    steps.append({'order':step.get('order',999),'name':step.get('name') or 'Access step','methods':methods})
+        steps.sort(key=lambda item:(item['order'],item['name']))
+        return steps
+
+    @staticmethod
+    def _device_ids(chain):
+        result=[]
+        for node in chain:
+            for step in (node.get('accessInfo') or {}).get('checkInSteps') or []:
+                device=(step.get('lock') or {}).get('smartLockResourceId')
+                if device: result.append(device)
+        return list(dict.fromkeys(result))
+
+    def wifi_credentials(self,call_id):
+        booking=self._booking(call_id)
+        if not booking: return err('Verify the guest first.',code='verification_required')
+        chain=self._hierarchy(booking)
+        profile=(chain[0].get('profile') or {}) if chain else {}
+        wifi=profile.get('wifiDetails') or {}
+        if not wifi.get('ssid') or not wifi.get('password'):
+            return err('Wi-Fi credentials are unavailable for this apartment.',code='wifi_credentials_unavailable')
+        self._audit(call_id,booking,'wifi_credentials_released',booking['unitResourceId'])
+        return {
+            'ok':True,
+            'network':wifi['ssid'],
+            'password':wifi['password'],
+            'router_location':wifi.get('routerLocation'),
+            'scope':'verified_current_reservation',
+            'message':'Read the network name and password exactly to the verified guest. Do not reuse them for another caller.',
+        }
+
+    def guest_access_instructions(self,call_id):
+        booking=self._booking(call_id)
+        if not booking: return err('Verify the guest first.',code='verification_required')
+        chain=self._hierarchy(booking)
+        if not chain: return err('Apartment data unavailable.',code='apartment_unavailable')
+        records=[]
+        for item in self.repo.access_codes(booking['resourceId']):
+            status=str(item.get('status') or '').casefold()
+            try:
+                valid_from=datetime.fromisoformat(item['validFrom'])
+                valid_until=datetime.fromisoformat(item['validUntil'])
+            except (KeyError,TypeError,ValueError):
+                continue
+            # Scheduled codes may be re-shared on arrival day, but the response
+            # makes their activation time explicit. Expired/cancelled codes are never returned.
+            if status not in ('active','scheduled') or not (valid_from.date()<=self.snapshot_date<=valid_until.date()):
+                continue
+            records.append({
+                'code':str(item.get('code') or ''),
+                'status':status,
+                'valid_from':item['validFrom'],
+                'valid_until':item['validUntil'],
+                'valid_now':valid_from<=self.snapshot_at<=valid_until,
+            })
+        credentials=[]
+        for code in dict.fromkeys(record['code'] for record in records if record['code']):
+            matching=[record for record in records if record['code']==code]
+            credentials.append({
+                'code':code,
+                'status':'active' if any(item['valid_now'] for item in matching) else 'scheduled',
+                'valid_from':min(item['valid_from'] for item in matching),
+                'valid_until':max(item['valid_until'] for item in matching),
+            })
+        guide=self.repo.entry_guide(booking['resourceId']) or {}
+        guide_lines=[str(line) for line in guide.get('lines') or []]
+        if credentials:
+            guide_lines=[line for line in guide_lines if not line.startswith('Your personal code for all doors:')]
+        steps=self._access_steps(chain,backup=False)
+        if not credentials and not guide_lines and not steps:
+            return err('Guest access instructions are unavailable.',code='access_instructions_unavailable')
+        self._audit(call_id,booking,'primary_access_released',booking['unitResourceId'])
+        return {
+            'ok':True,
+            'credentials':credentials,
+            'guide':guide_lines,
+            'steps':steps,
+            'snapshot_at':self.snapshot_at.isoformat(),
+            'scope':'verified_current_reservation',
+            'message':'Read only the relevant instruction and exact credential. A scheduled code does not work before valid_from.',
+        }
+
+    def lock_status(self,call_id):
+        booking=self._booking(call_id)
+        if not booking: return err('Verify the guest first.',code='verification_required')
+        chain=self._hierarchy(booking)
+        device_ids=self._device_ids(chain)
+        devices=[]
+        for item in self.repo.lock_devices(device_ids):
+            devices.append({key:item.get(key) for key in ('name','deviceKind','status','batteryLevel','lockState','lastSeenAt')})
+        self._audit(call_id,booking,'lock_status_read',booking['unitResourceId'])
+        return {
+            'ok':True,
+            'devices':devices,
+            'snapshot_at':self.snapshot_at.isoformat(),
+            'is_live':False,
+            'message':'This is the imported snapshot, not a live device reading. State the timestamp when describing it.',
+        }
+
+    def backup_key(self,call_id,case_id):
+        booking,case,failure=self._owned_case(call_id,case_id)
+        if failure: return failure
+        if case['issue_type']!='access' or case['status']!='open':
+            return err('A currently open access case is required.',code='access_case_required')
+        book=get_playbook('access')
+        step=render_step(book,case['current_step'],{})
+        if not step or step['id']!='access_backup':
+            return err('Complete the primary access checks before requesting the backup key.',code='backup_not_authorized',expected_step=step['id'] if step else None)
+        reviewed=self.repo.backup_access(booking['unitResourceId'])
+        self._audit(call_id,booking,'backup_access_requested',booking['unitResourceId'])
+        if not reviewed:
+            return {
+                'ok':True,'available':False,'code':None,
+                'message':'No reviewed backup credential is available. Record backup_unavailable and escalate; never invent a code.',
+            }
+        return {
+            'ok':True,'available':True,'code':reviewed['code'],'location':reviewed['location'],
+            'instructions':reviewed['instructions'],'source':{'article_id':reviewed['article_id'],'revision':reviewed['revision']},
+            'scope':'verified_current_reservation',
+            'message':'Read the exact location and code only to this verified guest, then record backup_provided.',
+        }
     def search(self,call_id,query):
         r=self._booking(call_id)
         if not r: return err('Verify the guest first.')
@@ -265,3 +411,26 @@ class Operations:
         updates=[{'id':item['id'],'type':item['update_type'],'channel':item['channel'],'recipient':self._masked_email(item['recipient']),
                   'status':item['status'],'created_at':item['created_at']} for item in detail['guest_updates']]
         return {'ok':True,'case':self._public_case(detail['case']),'events':events,'ticket':public_ticket,'guest_updates':updates}
+
+    def handled_today(self,day=None,timezone_name='Europe/Berlin'):
+        if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')
+        try:
+            zone=ZoneInfo(timezone_name)
+            target=date.fromisoformat(day) if day else datetime.now(zone).date()
+        except (ValueError,TypeError):
+            return err('date must use YYYY-MM-DD.',code='invalid_date')
+        start=datetime.combine(target,clock_time.min,zone).astimezone(timezone.utc)
+        end=(datetime.combine(target,clock_time.min,zone)+timedelta(days=1)).astimezone(timezone.utc)
+        items=[]
+        for case in self.case_store.resolved_between(start.isoformat(),end.isoformat()):
+            book=get_playbook(case['issue_type'])
+            unit=self.repo.unit(case['unit_id']) or {}
+            flat=(unit.get('profile') or {}).get('name') or 'Apartment'
+            resolved=datetime.fromisoformat(case['resolved_at']).astimezone(zone)
+            items.append({
+                'id':case['id'],
+                'at':resolved.strftime('%H:%M'),
+                'text':f"{book['title'] if book else case['issue_type']} solved during the guest call",
+                'flat':flat,
+            })
+        return {'ok':True,'date':target.isoformat(),'items':items}

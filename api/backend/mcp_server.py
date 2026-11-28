@@ -4,6 +4,8 @@ import os
 import secrets
 from threading import RLock
 from mcp.server.fastmcp import FastMCP, Context
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
 from case_store import CaseStore
 from config import CASE_DB, DATA, db, required
 from operations import Operations
@@ -14,6 +16,22 @@ log=logging.getLogger('arbio-mcp')
 server=FastMCP('Arbio Guest Operations',host='127.0.0.1',port=int(os.getenv('MCP_PORT','8000')),stateless_http=True,json_response=True)
 ops=None
 lock=RLock()
+
+
+def browser_headers(request):
+    origin=request.headers.get('origin','')
+    allowed={value.strip() for value in os.getenv(
+        'ARBIO_UI_ORIGINS','http://127.0.0.1:5173,http://localhost:5173'
+    ).split(',') if value.strip()}
+    headers={'Cache-Control':'no-store'}
+    if origin in allowed:
+        headers.update({
+            'Access-Control-Allow-Origin':origin,
+            'Access-Control-Allow-Methods':'GET, OPTIONS',
+            'Access-Control-Allow-Headers':'Content-Type',
+            'Vary':'Origin',
+        })
+    return headers
 
 def access(ctx: Context):
     # Headers originate in the LiveKit worker, not tool arguments controlled by Gemini.
@@ -44,6 +62,30 @@ def get_apartment(ctx: Context) -> dict:
     """Get verified guest apartment name, city, Wi-Fi network and router location. Does not provide access codes."""
     with lock: result=ops.apartment(access(ctx))
     log.info('get_apartment ok=%s',result.get('ok')); return result
+
+@server.tool()
+def get_wifi_credentials(ctx: Context) -> dict:
+    """Return the exact Wi-Fi network and password only for the reservation verified in this call. Use when the verified guest asks for their Wi-Fi credentials; never reuse the result for another caller."""
+    with lock: result=ops.wifi_credentials(access(ctx))
+    log.info('get_wifi_credentials ok=%s',result.get('ok')); return result
+
+@server.tool()
+def get_guest_access_instructions(ctx: Context) -> dict:
+    """Return reservation-scoped primary entry instructions and eligible credentials after verification. Scheduled codes include their activation time. Never ask the guest to repeat a code aloud."""
+    with lock: result=ops.guest_access_instructions(access(ctx))
+    log.info('get_guest_access_instructions ok=%s',result.get('ok')); return result
+
+@server.tool()
+def get_lock_status(ctx: Context) -> dict:
+    """Return the imported smart-lock snapshot only for devices in the verified reservation's access path. It is not live; always state the returned timestamp."""
+    with lock: result=ops.lock_status(access(ctx))
+    log.info('get_lock_status ok=%s devices=%s',result.get('ok'),len(result.get('devices',[]))); return result
+
+@server.tool()
+def get_backup_key(case_id: str, ctx: Context) -> dict:
+    """Return a reviewed backup key-box location and code only when the verified reservation's open access playbook has reached its backup step. If unavailable, record backup_unavailable and escalate."""
+    with lock: result=ops.backup_key(access(ctx),case_id)
+    log.info('get_backup_key ok=%s available=%s',result.get('ok'),result.get('available')); return result
 
 @server.tool()
 def search_knowledge(query: str, ctx: Context) -> dict:
@@ -86,6 +128,19 @@ def get_case_status(case_id: str, ctx: Context) -> dict:
     """Get the verified reservation's support case, recorded events, ticket and queued guest updates. Use this to resume without repeating completed work."""
     with lock: result=ops.case_status(access(ctx),case_id)
     log.info('get_case_status ok=%s',result.get('ok')); return result
+
+
+@server.custom_route('/api/handled',methods=['GET','OPTIONS'])
+async def handled_feed(request: Request):
+    headers=browser_headers(request)
+    if request.method=='OPTIONS':
+        return Response(status_code=204,headers=headers)
+    client_host=request.client.host if request.client else ''
+    if client_host not in ('127.0.0.1','::1','::ffff:127.0.0.1','localhost','testclient'):
+        return JSONResponse({'ok':False,'error':'Local UI access only.'},status_code=403,headers=headers)
+    with lock:
+        result=ops.handled_today(request.query_params.get('date'),json.loads((DATA/'_meta.json').read_text()).get('timezone','Europe/Berlin'))
+    return JSONResponse(result,status_code=200 if result.get('ok') else 400,headers=headers)
 
 if __name__=='__main__':
     required('MCP_API_TOKEN')

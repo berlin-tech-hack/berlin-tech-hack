@@ -84,11 +84,11 @@ HEATING_PLAYBOOK = {
 
 
 ACCESS_PLAYBOOK = {
-    'id': 'access_smart_lock_v1',
+    'id': 'access_smart_lock_v2',
     'issue_type': 'access',
-    'version': 1,
+    'version': 2,
     'title': 'Apartment access or smart lock',
-    'goal': 'Restore access using already-issued guest instructions without disclosing codes or damaging a lock.',
+    'goal': 'Restore access using reservation-scoped instructions and a reviewed backup when available, without damaging a lock.',
     'steps': (
         {
             'id': 'access_safety_check',
@@ -106,17 +106,27 @@ ACCESS_PLAYBOOK = {
         },
         {
             'id': 'access_safe_retry',
-            'instruction': 'Using only the guest’s existing confirmation, help them verify the apartment and entrance, wake the keypad once, and retry the documented action once. Never reveal a code, bypass, force, or dismantle a lock.',
+            'instruction': 'Call get_guest_access_instructions if the verified guest is missing their primary instructions. If a keypad is unresponsive, call get_lock_status and clearly state its snapshot time. Help them verify the entrance, wake the keypad once, and retry the documented action once. Never force or dismantle a lock.',
             'allowed_outcomes': ('corrected_entrance', 'retry_completed', 'no_code_available', 'lock_unresponsive', 'visible_damage'),
             'terminal_actions': {
-                'no_code_available': 'escalate',
-                'lock_unresponsive': 'escalate',
                 'visible_damage': 'escalate',
             },
         },
         {
             'id': 'access_retest',
-            'instruction': 'Ask whether the guest can now enter or safely operate the door.',
+            'instruction': 'Ask whether the primary instructions or safe retry let the guest enter or safely operate the door.',
+            'allowed_outcomes': ('resolved', 'unresolved'),
+            'terminal_actions': {'resolved': 'resolve'},
+        },
+        {
+            'id': 'access_backup',
+            'instruction': 'Call get_backup_key with this case ID. If it returns an available reviewed backup, read the exact location and code to the verified guest. If unavailable, do not invent a code.',
+            'allowed_outcomes': ('backup_provided', 'backup_unavailable'),
+            'terminal_actions': {'backup_unavailable': 'escalate'},
+        },
+        {
+            'id': 'access_backup_retest',
+            'instruction': 'Ask whether the guest found the backup key and can now enter. Do not ask them to say the code aloud.',
             'allowed_outcomes': ('resolved', 'unresolved'),
             'terminal_actions': {'resolved': 'resolve', 'unresolved': 'escalate'},
         },

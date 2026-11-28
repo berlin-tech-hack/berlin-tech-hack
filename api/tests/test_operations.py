@@ -1,14 +1,25 @@
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'backend'))
 from case_store import CaseStore
+from access_data import reservation_entry_guides
 from operations import Operations
 
 class FakeRepository:
     r={'resourceId':'rsv-1','externalId':'123','channelReservationId':'ABC','unitResourceId':'unt-1','isCurrent':True,'lifecycleState':'checked_in','arrivalDate':'2026-11-27','departureDate':'2026-11-30','listingName':'Test studio','guest':{'firstName':'A','lastName':'Müller','phone':'private','email':'guest@example.test'}}
-    u={'resourceId':'unt-1','pmsId':'1.2.3.4','parent':'1.2.3','profile':{'name':'Test studio','wifiDetails':{'ssid':'demo-net','password':'secret','routerLocation':'TV shelf'}}}
+    u={
+        'resourceId':'unt-1','pmsId':'1.2.3.4','parent':'1.2.3',
+        'profile':{'name':'Test studio','wifiDetails':{'ssid':'demo-net','password':'secret','routerLocation':'TV shelf'}},
+        'accessInfo':{'checkInSteps':[
+            {'order':3,'name':'Apartment door','accessMethods':[{'type':'pin_code','instructions':'Enter the personal code.'}],
+             'lock':{'classification':'primary','smartLockResourceId':'lock-1'}},
+            {'order':4,'name':'Backup key','accessMethods':[{'type':'key_box','instructions':'Use the reviewed backup box.'}],
+             'lock':{'classification':'backup'}},
+        ]},
+    }
     p={'1.2.3':{'resourceId':'bld-1','parent':'1.2','layer':'building'},'1.2':{'resourceId':'prp-1','parent':'1','layer':'property'},'1':{'resourceId':'cty-1','layer':'city','city':'Berlin'}}
     def find_booking(self,ref): return [self.r] if ref in ('123','ABC','rsv-1') else []
     def booking(self,rid): return self.r if rid=='rsv-1' else None
@@ -18,6 +29,18 @@ class FakeRepository:
         def article(id,scope,mode='include',revision=1):
             return {'resourceId':id,'status':'published','aiEligible':True,'latestRevision':{'revision':revision,'title':'wifi heating','bodyMarkdown':'SECRET RAW'},'links':[{'resourceId':scope,'linkMode':mode}]}
         return [article('kne-354d3eb61abf','prp-1'),article('kne-4ce8284acf81','unt-other'),article('kne-940f5a5a1162','cty-1',revision=99),article('kne-c8bca49063ac','prp-1','exclude')]
+    def access_codes(self,reservation_id):
+        return [{'resourceId':'code-1','reservationResourceId':reservation_id,'smartLockResourceId':'lock-1','code':'246810',
+                 'validFrom':'2026-11-27T15:00:00+01:00','validUntil':'2026-11-30T11:00:00+01:00','status':'active'}]
+    def entry_guide(self,reservation_id):
+        return {'reservationResourceId':reservation_id,'lines':['Address: Demo Street 1','Your personal code for all doors: 246810','1. Enter the building.']}
+    def lock_devices(self,device_ids):
+        return [{'resourceId':'lock-1','name':'Test studio lock','deviceKind':'lock','status':'online','batteryLevel':42,
+                 'lockState':'locked','lastSeenAt':'2026-11-28T09:58:00+01:00'}] if 'lock-1' in device_ids else []
+    def backup_access(self,unit_id):
+        if unit_id!='unt-1': return None
+        return {'article_id':'kne-backup','revision':1,'code':'1357','location':'Bike room key box.',
+                'instructions':'Use only after the keypad fails.'}
 
 class Tests(unittest.TestCase):
     def setUp(self): self.ops=Operations(FakeRepository(),'2026-11-28T10:00:00+01:00')
@@ -32,6 +55,18 @@ class Tests(unittest.TestCase):
         data=self.ops.apartment('one'); self.assertEqual(data['wifi']['ssid'],'demo-net'); self.assertEqual(data['city'],'Berlin')
         self.assertNotIn('secret',str(data)); self.assertNotIn('private',str(self.ops.reservation('one')))
         hits=self.ops.search('one','wifi heating')['matches']; self.assertEqual([x['article_id'] for x in hits],['kne-354d3eb61abf']); self.assertNotIn('SECRET RAW',str(hits))
+    def test_credentials_and_lock_snapshot_require_verification(self):
+        self.assertEqual(self.ops.wifi_credentials('one').get('code'),'verification_required')
+        self.assertEqual(self.ops.guest_access_instructions('one').get('code'),'verification_required')
+        self.assertEqual(self.ops.lock_status('one').get('code'),'verification_required')
+        self.assertTrue(self.ops.verify('one','ABC','Müller')['ok'])
+        wifi=self.ops.wifi_credentials('one')
+        self.assertEqual(wifi['network'],'demo-net'); self.assertEqual(wifi['password'],'secret')
+        access=self.ops.guest_access_instructions('one')
+        self.assertEqual(access['credentials'][0]['code'],'246810')
+        self.assertFalse(any('personal code' in line for line in access['guide']))
+        status=self.ops.lock_status('one')
+        self.assertFalse(status['is_live']); self.assertEqual(status['devices'][0]['batteryLevel'],42)
     def test_attempt_limit(self):
         for _ in range(5): self.assertFalse(self.ops.verify('one','123','wrong')['ok'])
         self.assertFalse(self.ops.verify('one','123','Müller')['ok'])
@@ -43,6 +78,14 @@ class Tests(unittest.TestCase):
         self.assertTrue(self.ops.verify('one','123','Müller')['ok'])
     def test_snapshot_date(self):
         ops=Operations(FakeRepository(),'2026-12-01'); self.assertFalse(ops.verify('one','123','Müller')['ok'])
+    def test_entry_guide_extraction_keeps_access_and_omits_wifi(self):
+        guides=reservation_entry_guides([{
+            'reservationResourceId':'rsv-1',
+            'messages':[{'id':'msg-1','createdAt':'2026-11-27T10:00:00+01:00','status':'sent','isIncoming':False,
+                         'body':'Hello\nAddress: Demo Street 1\nKey box in lobby, code 1357.\nWifi: demo-net / secret\nInternal note: private'}],
+        }])
+        self.assertEqual(guides[0]['lines'],['Address: Demo Street 1','Key box in lobby, code 1357.'])
+        self.assertNotIn('secret',str(guides))
 
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
@@ -78,6 +121,29 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(repeated['ok']); self.assertFalse(repeated['changed'])
         status=self.ops.case_status('call-one',case_id)
         self.assertIsNone(status['ticket']); self.assertEqual(status['guest_updates'],[])
+        resolved_day=datetime.fromisoformat(self.store.get_case(case_id)['resolved_at']).date().isoformat()
+        handled=self.ops.handled_today(resolved_day)
+        self.assertTrue(any(item['id']==case_id and item['flat']=='Test studio' for item in handled['items']))
+
+    def test_sensitive_reads_are_audited_and_backup_is_playbook_gated(self):
+        self.ops.wifi_credentials('call-one')
+        self.ops.guest_access_instructions('call-one')
+        self.ops.lock_status('call-one')
+        case_id=self.ops.start_case('call-one','access')['case']['id']
+        early=self.ops.backup_key('call-one',case_id)
+        self.assertEqual(early.get('code'),'backup_not_authorized')
+        steps=(
+            ('access_safety_check','safe'),
+            ('access_identify_problem','keypad_unresponsive'),
+            ('access_safe_retry','lock_unresponsive'),
+            ('access_retest','unresolved'),
+        )
+        for step,outcome in steps:
+            self.assertTrue(self.ops.record_case_step('call-one',case_id,step,outcome,'caller confirmed')['ok'])
+        backup=self.ops.backup_key('call-one',case_id)
+        self.assertTrue(backup['available']); self.assertEqual(backup['code'],'1357')
+        actions=[event['action'] for event in self.store.security_events('rsv-1')]
+        self.assertEqual(actions,['wifi_credentials_released','primary_access_released','lock_status_read','backup_access_requested'])
 
     def test_escalation_and_consent_gated_outbox_are_idempotent(self):
         case_id=self.ops.start_case('call-one','internet')['case']['id']
@@ -131,6 +197,7 @@ class WorkflowTests(unittest.TestCase):
                 ('access_identify_problem','locked_outside'),
                 ('access_safe_retry','retry_completed'),
                 ('access_retest','unresolved'),
+                ('access_backup','backup_unavailable'),
             ),'local_operations','urgent'),
             ('cleaning',(
                 ('cleaning_identify_problem','bathroom_or_kitchen'),

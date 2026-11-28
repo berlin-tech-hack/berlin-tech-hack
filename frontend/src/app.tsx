@@ -1,5 +1,6 @@
-import { useMemo, useReducer } from "react"
+import { useEffect, useMemo, useReducer, useState } from "react"
 
+import { loadHandled, mergeHandled } from "./api/handled"
 import { initial, reduce } from "./app-state"
 import { Board } from "./board/board"
 import { CaseScreen } from "./case/case-screen"
@@ -17,6 +18,30 @@ import { ReplayBar } from "./replay/replay-bar"
  */
 export function App({ snapshot }: { readonly snapshot: Snapshot }) {
   const [state, dispatch] = useReducer(reduce, initial)
+  const [handled, setHandled] = useState(snapshot.handled)
+  useEffect(() => {
+    const controller = new AbortController()
+    let loading = false
+    const refresh = async () => {
+      if (loading) return
+      loading = true
+      try {
+        setHandled(mergeHandled(snapshot.handled, await loadHandled(controller.signal)))
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError")) {
+          // The bundled snapshot remains visible when the local API is offline.
+        }
+      } finally {
+        loading = false
+      }
+    }
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), 5_000)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+    }
+  }, [snapshot.handled])
   const now = clockAfter(snapshot.now, snapshot.events, state.applied)
   const cases = useMemo(
     () => snapshot.cases.map((c) => withEvents(c, snapshot.events, state.applied)),
@@ -62,7 +87,7 @@ export function App({ snapshot }: { readonly snapshot: Snapshot }) {
               now={now}
               day={`${snapshot.day} · ${Clock.format(now)}`}
               decisions={state.decisions}
-              handled={snapshot.handled}
+              handled={handled}
               watching={snapshot.watching}
               landed={landed ? { caseId: landed, step: state.applied } : null}
               onOpen={(id) => dispatch({ _tag: "CaseOpened", id })}

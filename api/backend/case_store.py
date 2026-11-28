@@ -84,6 +84,16 @@ class CaseStore:
                     updated_at TEXT NOT NULL,
                     UNIQUE(case_id, update_type)
                 );
+                CREATE TABLE IF NOT EXISTS security_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    call_id TEXT NOT NULL,
+                    reservation_id TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    resource_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS security_events_by_reservation
+                    ON security_events(reservation_id, created_at);
             ''')
 
     @staticmethod
@@ -116,6 +126,30 @@ class CaseStore:
     def get_case(self, case_id):
         with self._connect() as connection:
             return self._row(connection.execute('SELECT * FROM cases WHERE id=?', (case_id,)).fetchone())
+
+    def audit_access(self, call_id, reservation_id, action, resource_id):
+        """Record that sensitive guest data was requested, never the value returned."""
+        with self._connect() as connection:
+            connection.execute(
+                'INSERT INTO security_events(call_id,reservation_id,action,resource_id,created_at) VALUES (?,?,?,?,?)',
+                (call_id, reservation_id, action, resource_id, now()),
+            )
+
+    def security_events(self, reservation_id):
+        with self._connect() as connection:
+            return [self._row(row) for row in connection.execute(
+                'SELECT * FROM security_events WHERE reservation_id=? ORDER BY id',
+                (reservation_id,),
+            )]
+
+    def resolved_between(self, start, end, limit=100):
+        with self._connect() as connection:
+            return [self._row(row) for row in connection.execute(
+                '''SELECT * FROM cases
+                   WHERE status='resolved' AND resolved_at>=? AND resolved_at<?
+                   ORDER BY resolved_at DESC LIMIT ?''',
+                (start, end, int(limit)),
+            )]
 
     def record_step(self, case_id, expected_index, next_index, step_id, outcome, notes):
         timestamp = now()
