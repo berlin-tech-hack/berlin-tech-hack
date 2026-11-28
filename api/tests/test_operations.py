@@ -1,11 +1,13 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'backend'))
+from case_store import CaseStore
 from operations import Operations
 
 class FakeRepository:
-    r={'resourceId':'rsv-1','externalId':'123','channelReservationId':'ABC','unitResourceId':'unt-1','isCurrent':True,'lifecycleState':'checked_in','arrivalDate':'2026-11-27','departureDate':'2026-11-30','listingName':'Test studio','guest':{'firstName':'A','lastName':'Müller','phone':'private'}}
+    r={'resourceId':'rsv-1','externalId':'123','channelReservationId':'ABC','unitResourceId':'unt-1','isCurrent':True,'lifecycleState':'checked_in','arrivalDate':'2026-11-27','departureDate':'2026-11-30','listingName':'Test studio','guest':{'firstName':'A','lastName':'Müller','phone':'private','email':'guest@example.test'}}
     u={'resourceId':'unt-1','pmsId':'1.2.3.4','parent':'1.2.3','profile':{'name':'Test studio','wifiDetails':{'ssid':'demo-net','password':'secret','routerLocation':'TV shelf'}}}
     p={'1.2.3':{'resourceId':'bld-1','parent':'1.2','layer':'building'},'1.2':{'resourceId':'prp-1','parent':'1','layer':'property'},'1':{'resourceId':'cty-1','layer':'city','city':'Berlin'}}
     def find_booking(self,ref): return [self.r] if ref in ('123','ABC','rsv-1') else []
@@ -41,5 +43,79 @@ class Tests(unittest.TestCase):
         self.assertTrue(self.ops.verify('one','123','Müller')['ok'])
     def test_snapshot_date(self):
         ops=Operations(FakeRepository(),'2026-12-01'); self.assertFalse(ops.verify('one','123','Müller')['ok'])
+
+class WorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.store=CaseStore(Path(self.temp.name)/'cases.sqlite3')
+        self.ops=Operations(FakeRepository(),'2026-11-28T10:00:00+01:00',self.store)
+        self.assertTrue(self.ops.verify('call-one','ABC','Müller')['ok'])
+
+    def progress_to_retest(self,case_id):
+        steps=(
+            ('confirm_scope','all_devices'),
+            ('confirm_ssid','correct_ssid'),
+            ('power_cycle_router','completed'),
+        )
+        for step,outcome in steps:
+            result=self.ops.record_case_step('call-one',case_id,step,outcome,'caller confirmed')
+            self.assertTrue(result['ok'],result)
+
+    def test_resolved_wifi_journey(self):
+        started=self.ops.start_case('call-one','wifi')
+        self.assertTrue(started['ok']); self.assertTrue(started['created'])
+        self.assertEqual(started['next_step']['id'],'confirm_scope')
+        case_id=started['case']['id']
+        premature=self.ops.resolve_support_case('call-one',case_id,'Guest says it might be fixed.')
+        self.assertEqual(premature.get('code'),'successful_retest_required')
+        self.progress_to_retest(case_id)
+        final=self.ops.record_case_step('call-one',case_id,'retest_connection','resolved','webpage loaded')
+        self.assertTrue(final['ok']); self.assertIsNone(final['next_step'])
+        resolved=self.ops.resolve_support_case('call-one',case_id,'Connection worked after restarting the router.')
+        self.assertTrue(resolved['changed']); self.assertEqual(resolved['case']['status'],'resolved')
+        repeated=self.ops.resolve_support_case('call-one',case_id,'Connection worked after restarting the router.')
+        self.assertTrue(repeated['ok']); self.assertFalse(repeated['changed'])
+        status=self.ops.case_status('call-one',case_id)
+        self.assertIsNone(status['ticket']); self.assertEqual(status['guest_updates'],[])
+
+    def test_escalation_and_consent_gated_outbox_are_idempotent(self):
+        case_id=self.ops.start_case('call-one','internet')['case']['id']
+        premature=self.ops.escalate_support_case('call-one',case_id,'Wi-Fi is not currently working.')
+        self.assertEqual(premature.get('code'),'unresolved_workflow_required')
+        self.progress_to_retest(case_id)
+        self.assertTrue(self.ops.record_case_step('call-one',case_id,'retest_connection','unresolved','still offline')['ok'])
+        first=self.ops.escalate_support_case('call-one',case_id,'Wi-Fi remains unavailable after the safe steps.')
+        second=self.ops.escalate_support_case('call-one',case_id,'Wi-Fi remains unavailable after the safe steps.')
+        self.assertTrue(first['created']); self.assertFalse(second['created'])
+        self.assertEqual(first['ticket']['id'],second['ticket']['id'])
+        denied=self.ops.queue_guest_update('call-one',case_id,'ticket_created',False)
+        self.assertEqual(denied.get('code'),'consent_required')
+        queued=self.ops.queue_guest_update('call-one',case_id,'ticket_created',True)
+        repeated=self.ops.queue_guest_update('call-one',case_id,'ticket_created',True)
+        self.assertTrue(queued['created']); self.assertFalse(repeated['created'])
+        self.assertEqual(queued['update']['recipient'],'g***@example.test')
+        status=self.ops.case_status('call-one',case_id)
+        self.assertEqual(status['ticket']['team'],'maintenance')
+        self.assertEqual(status['ticket']['status'],'open')
+        self.assertNotIn('guest@example.test',str(status))
+        resumed=Operations(FakeRepository(),'2026-11-28T10:00:00+01:00',CaseStore(Path(self.temp.name)/'cases.sqlite3'))
+        self.assertTrue(resumed.verify('call-two','ABC','Müller')['ok'])
+        existing=resumed.start_case('call-two','wifi')
+        self.assertFalse(existing['created']); self.assertEqual(existing['case']['id'],case_id)
+
+    def test_enforces_order_ownership_and_exact_retry(self):
+        unverified=Operations(FakeRepository(),'2026-11-28T10:00:00+01:00',self.store)
+        self.assertEqual(unverified.start_case('other','wifi').get('code'),'verification_required')
+        case_id=self.ops.start_case('call-one','wifi')['case']['id']
+        wrong=self.ops.record_case_step('call-one',case_id,'confirm_ssid','correct_ssid','')
+        self.assertEqual(wrong.get('code'),'step_out_of_order')
+        invalid=self.ops.record_case_step('call-one',case_id,'confirm_scope','fixed','')
+        self.assertEqual(invalid.get('code'),'invalid_outcome')
+        first=self.ops.record_case_step('call-one',case_id,'confirm_scope','one_device','phone only')
+        replay=self.ops.record_case_step('call-one',case_id,'confirm_scope','one_device','phone only')
+        self.assertTrue(first['ok']); self.assertTrue(replay['ok']); self.assertTrue(replay['replayed'])
+        conflict=self.ops.record_case_step('call-one',case_id,'confirm_scope','all_devices','different')
+        self.assertEqual(conflict.get('code'),'step_out_of_order')
 
 if __name__=='__main__': unittest.main()

@@ -4,6 +4,8 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT / '.env')
 DATA = Path(os.getenv('ARBIO_DATA_DIR', str(ROOT / 'data'))).expanduser().resolve()
+STATE = Path(os.getenv('ARBIO_STATE_DIR', str(ROOT / 'state'))).expanduser().resolve()
+CASE_DB = Path(os.getenv('ARBIO_CASE_DB', str(STATE / 'cases.sqlite3'))).expanduser().resolve()
 
 def required(key):
     value = os.getenv(key, '').strip()

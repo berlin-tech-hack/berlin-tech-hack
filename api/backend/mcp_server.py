@@ -4,9 +4,10 @@ import os
 import secrets
 from threading import RLock
 from mcp.server.fastmcp import FastMCP, Context
-from api.backend.config import DATA, db, required
-from api.backend.operations import Operations
-from api.backend.repository import Repository
+from case_store import CaseStore
+from config import CASE_DB, DATA, db, required
+from operations import Operations
+from repository import Repository
 
 logging.basicConfig(level=logging.INFO)
 log=logging.getLogger('arbio-mcp')
@@ -50,12 +51,49 @@ def search_knowledge(query: str, ctx: Context) -> dict:
     with lock: result=ops.search(access(ctx),query)
     log.info('search_knowledge matches=%s',len(result.get('matches',[]))); return result
 
+@server.tool()
+def start_support_case(issue_type: str, ctx: Context) -> dict:
+    """Start or resume the reviewed support workflow for the verified reservation. Currently issue_type must be wifi. Follow only the returned next_step and record the caller's real outcome."""
+    with lock: result=ops.start_case(access(ctx),issue_type)
+    log.info('start_support_case ok=%s created=%s',result.get('ok'),result.get('created')); return result
+
+@server.tool()
+def record_case_step(case_id: str, step_id: str, outcome: str, notes: str, ctx: Context) -> dict:
+    """Record the caller's actual outcome for exactly the current support step. Use an allowed outcome returned by start_support_case or the previous step. Never infer success, skip a step, or invent notes."""
+    with lock: result=ops.record_case_step(access(ctx),case_id,step_id,outcome,notes)
+    log.info('record_case_step ok=%s step=%s',result.get('ok'),step_id); return result
+
+@server.tool()
+def resolve_case(case_id: str, resolution: str, ctx: Context) -> dict:
+    """Resolve an open support case only after the guest explicitly confirms the issue now works. State concisely what solved it."""
+    with lock: result=ops.resolve_support_case(access(ctx),case_id,resolution)
+    log.info('resolve_case ok=%s changed=%s',result.get('ok'),result.get('changed')); return result
+
+@server.tool()
+def escalate_case(case_id: str, summary: str, ctx: Context) -> dict:
+    """Create or retrieve one maintenance ticket for an unresolved reviewed workflow. Summarize only facts the guest gave and steps actually recorded."""
+    with lock: result=ops.escalate_support_case(access(ctx),case_id,summary)
+    log.info('escalate_case ok=%s created=%s',result.get('ok'),result.get('created')); return result
+
+@server.tool()
+def queue_guest_update(case_id: str, update_type: str, consent_confirmed: bool, ctx: Context) -> dict:
+    """Queue a demo email after a ticket exists. Ask for explicit email consent first, pass update_type ticket_created, and never say the queued email was delivered."""
+    with lock: result=ops.queue_guest_update(access(ctx),case_id,update_type,consent_confirmed)
+    log.info('queue_guest_update ok=%s created=%s',result.get('ok'),result.get('created')); return result
+
+@server.tool()
+def get_case_status(case_id: str, ctx: Context) -> dict:
+    """Get the verified reservation's support case, recorded events, ticket and queued guest updates. Use this to resume without repeating completed work."""
+    with lock: result=ops.case_status(access(ctx),case_id)
+    log.info('get_case_status ok=%s',result.get('ok')); return result
+
 if __name__=='__main__':
     required('MCP_API_TOKEN')
     # Read the imported metadata from disk; ingestion and MCP must use same snapshot.
     snapshot=json.loads((DATA/'_meta.json').read_text())['snapshotAt']
     client=db()
-    ops=Operations(Repository(client),snapshot)
-    log.info('Starting MCP at http://127.0.0.1:%s/mcp (snapshot %s)',os.getenv('MCP_PORT','8000'),snapshot)
+    store=CaseStore(CASE_DB)
+    ops=Operations(Repository(client),snapshot,store)
+    log.info('Starting MCP at http://127.0.0.1:%s/mcp (snapshot %s, cases %s)',os.getenv('MCP_PORT','8000'),snapshot,CASE_DB)
     try: server.run(transport='streamable-http')
     finally: client.close()
