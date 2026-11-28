@@ -151,6 +151,14 @@ class CaseStore:
                 (start, end, int(limit)),
             )]
 
+    def active_cases(self, limit=100):
+        """Cases still on somebody's desk: an open call or an escalated ticket."""
+        with self._connect() as connection:
+            return [self._row(row) for row in connection.execute(
+                "SELECT * FROM cases WHERE status IN ('open','escalated') ORDER BY updated_at DESC LIMIT ?",
+                (int(limit),),
+            )]
+
     def record_step(self, case_id, expected_index, next_index, step_id, outcome, notes):
         timestamp = now()
         payload = {'outcome': outcome}

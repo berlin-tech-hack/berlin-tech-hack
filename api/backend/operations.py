@@ -6,6 +6,7 @@ from datetime import date, datetime, time as clock_time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from case_store import CaseStoreError
 from playbooks import escalation_policy, outcome_policy, playbook as get_playbook, render_step
+from staff_view import board_case
 
 # Explicitly reviewed guest-safe summaries of specific source revisions. No raw
 # knowledge articles, access codes, staff contacts, or future scenarios returned.
@@ -411,6 +412,29 @@ class Operations:
         updates=[{'id':item['id'],'type':item['update_type'],'channel':item['channel'],'recipient':self._masked_email(item['recipient']),
                   'status':item['status'],'created_at':item['created_at']} for item in detail['guest_updates']]
         return {'ok':True,'case':self._public_case(detail['case']),'events':events,'ticket':public_ticket,'guest_updates':updates}
+
+    def _board_case(self,case_id,zone):
+        detail=self.case_store.detail(case_id)
+        if not detail: return None
+        case=detail['case']
+        booking=self.repo.booking(case['reservation_id']) or {}
+        chain=self._hierarchy(booking) if booking.get('unitResourceId') else []
+        flat=((chain[0].get('profile') or {}).get('name') if chain else None) or booking.get('listingName') or 'Apartment'
+        city=next((node.get('city') for node in chain if node.get('layer')=='city'),None)
+        return board_case(detail,booking,flat,city,get_playbook(case['issue_type']),zone)
+
+    def staff_cases(self,timezone_name='Europe/Berlin'):
+        """Every unresolved case, shaped for the staff board. Local staff UI only; not an MCP tool."""
+        if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')
+        zone=ZoneInfo(timezone_name)
+        cases=[self._board_case(case['id'],zone) for case in self.case_store.active_cases()]
+        return {'ok':True,'cases':[case for case in cases if case]}
+
+    def staff_case(self,case_id,timezone_name='Europe/Berlin'):
+        if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')
+        case=self._board_case(str(case_id or '').strip(),ZoneInfo(timezone_name))
+        if not case: return err('Support case not found.',code='case_not_found')
+        return {'ok':True,'case':case}
 
     def handled_today(self,day=None,timezone_name='Europe/Berlin'):
         if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')

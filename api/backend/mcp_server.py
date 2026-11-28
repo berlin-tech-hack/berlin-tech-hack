@@ -130,17 +130,37 @@ def get_case_status(case_id: str, ctx: Context) -> dict:
     log.info('get_case_status ok=%s',result.get('ok')); return result
 
 
-@server.custom_route('/api/handled',methods=['GET','OPTIONS'])
-async def handled_feed(request: Request):
-    headers=browser_headers(request)
-    if request.method=='OPTIONS':
-        return Response(status_code=204,headers=headers)
-    client_host=request.client.host if request.client else ''
-    if client_host not in ('127.0.0.1','::1','::ffff:127.0.0.1','localhost','testclient'):
-        return JSONResponse({'ok':False,'error':'Local UI access only.'},status_code=403,headers=headers)
-    with lock:
-        result=ops.handled_today(request.query_params.get('date'),json.loads((DATA/'_meta.json').read_text()).get('timezone','Europe/Berlin'))
-    return JSONResponse(result,status_code=200 if result.get('ok') else 400,headers=headers)
+def timezone_name():
+    return json.loads((DATA/'_meta.json').read_text()).get('timezone','Europe/Berlin')
+
+def staff_route(path):
+    """Register a read-only JSON route for the local staff UI: CORS, local callers only, one lock."""
+    def register(read):
+        @server.custom_route(path,methods=['GET','OPTIONS'])
+        async def route(request: Request):
+            headers=browser_headers(request)
+            if request.method=='OPTIONS':
+                return Response(status_code=204,headers=headers)
+            client_host=request.client.host if request.client else ''
+            if client_host not in ('127.0.0.1','::1','::ffff:127.0.0.1','localhost','testclient'):
+                return JSONResponse({'ok':False,'error':'Local UI access only.'},status_code=403,headers=headers)
+            with lock: result=read(request)
+            status=200 if result.get('ok') else 404 if result.get('code')=='case_not_found' else 400
+            return JSONResponse(result,status_code=status,headers=headers)
+        return route
+    return register
+
+@staff_route('/api/handled')
+def handled_feed(request):
+    return ops.handled_today(request.query_params.get('date'),timezone_name())
+
+@staff_route('/api/cases')
+def cases_feed(request):
+    return ops.staff_cases(timezone_name())
+
+@staff_route('/api/cases/{case_id}')
+def case_feed(request):
+    return ops.staff_case(request.path_params['case_id'],timezone_name())
 
 if __name__=='__main__':
     required('MCP_API_TOKEN')

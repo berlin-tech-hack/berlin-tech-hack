@@ -125,6 +125,44 @@ class WorkflowTests(unittest.TestCase):
         handled=self.ops.handled_today(resolved_day)
         self.assertTrue(any(item['id']==case_id and item['flat']=='Test studio' for item in handled['items']))
 
+    def test_staff_board_shows_open_then_escalated_case_with_history(self):
+        case_id=self.ops.start_case('call-one','wifi')['case']['id']
+        live=self.ops.staff_cases()['cases']
+        self.assertEqual([(c['id'],c['status'],c['holder'],c['due']) for c in live],[(case_id,'open','ai','live call')])
+        self.assertIsNone(live[0]['ticket']); self.assertIsNone(live[0]['owner'])
+        self.progress_to_retest(case_id)
+        self.ops.record_case_step('call-one',case_id,'retest_connection','unresolved','still offline')
+        self.ops.escalate_support_case('call-one',case_id,'Wi-Fi is still offline after the router restart.')
+        board=self.ops.staff_case(case_id)['case']
+        self.assertEqual((board['status'],board['holder'],board['urgency'],board['city']),('escalated','person','Medium','Berlin'))
+        self.assertEqual(board['owner'],{'team':'maintenance','label':'Maintenance'})
+        self.assertEqual(board['ticket']['status'],'open')
+        self.assertEqual([step['outcome'] for step in board['troubleshooting']],['all devices','correct ssid','completed','unresolved'])
+        self.assertIn('retest_connection = unresolved → escalate',board['rule'])
+        self.assertIn('A',board['suggested_reply'])
+        # The staff view must never carry credentials or guest contact details.
+        for secret in ('secret','private','guest@example.test','246810'):
+            self.assertNotIn(secret,str(board))
+        self.assertEqual(self.ops.staff_case('case_missing').get('code'),'case_not_found')
+
+    def test_staff_board_flags_a_call_that_ended_without_an_outcome(self):
+        from datetime import timedelta, timezone
+        from zoneinfo import ZoneInfo
+        from staff_view import board_case
+        from playbooks import playbook
+        case_id=self.ops.start_case('call-one','wifi')['case']['id']
+        detail=self.store.detail(case_id)
+        later=datetime.now(timezone.utc)+timedelta(minutes=30)
+        board=board_case(detail,FakeRepository.r,'Test studio','Berlin',playbook('wifi'),ZoneInfo('Europe/Berlin'),now=later)
+        self.assertEqual((board['status'],board['holder'],board['owner']['team']),('call_dropped','person','guest_communication'))
+
+    def test_resolved_case_leaves_the_staff_board(self):
+        case_id=self.ops.start_case('call-one','wifi')['case']['id']
+        self.progress_to_retest(case_id)
+        self.ops.record_case_step('call-one',case_id,'retest_connection','resolved','webpage loaded')
+        self.ops.resolve_support_case('call-one',case_id,'Connection worked after restarting the router.')
+        self.assertEqual(self.ops.staff_cases()['cases'],[])
+
     def test_sensitive_reads_are_audited_and_backup_is_playbook_gated(self):
         self.ops.wifi_credentials('call-one')
         self.ops.guest_access_instructions('call-one')

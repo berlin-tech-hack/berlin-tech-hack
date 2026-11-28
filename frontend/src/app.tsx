@@ -1,15 +1,21 @@
-import { useEffect, useMemo, useReducer, useState } from "react"
+import { useMemo, useReducer } from "react"
 
+import { loadCases } from "./api/cases"
 import { loadHandled, mergeHandled } from "./api/handled"
+import { usePolled } from "./api/use-polled"
 import { initial, reduce } from "./app-state"
 import { Board } from "./board/board"
 import { CaseScreen } from "./case/case-screen"
 import * as Clock from "./domain/clock"
 import { clockAfter, withEvents } from "./domain/day"
-import type { Snapshot } from "./domain/snapshot"
+import type { Case } from "./domain/case"
+import type { Handled, Snapshot } from "./domain/snapshot"
 import { Sidebar } from "./frame/sidebar"
 import { GuestThread } from "./guest/guest-thread"
 import { ReplayBar } from "./replay/replay-bar"
+
+const NO_CASES: ReadonlyArray<Case> = []
+const NOTHING_HANDLED: ReadonlyArray<Handled> = []
 
 /**
  * The whole app: Arbio's sidebar, the board or an opened case, and the bar that replays the day.
@@ -18,34 +24,14 @@ import { ReplayBar } from "./replay/replay-bar"
  */
 export function App({ snapshot }: { readonly snapshot: Snapshot }) {
   const [state, dispatch] = useReducer(reduce, initial)
-  const [handled, setHandled] = useState(snapshot.handled)
-  useEffect(() => {
-    const controller = new AbortController()
-    let loading = false
-    const refresh = async () => {
-      if (loading) return
-      loading = true
-      try {
-        setHandled(mergeHandled(snapshot.handled, await loadHandled(controller.signal)))
-      } catch (error) {
-        if (!(error instanceof DOMException && error.name === "AbortError")) {
-          // The bundled snapshot remains visible when the local API is offline.
-        }
-      } finally {
-        loading = false
-      }
-    }
-    void refresh()
-    const timer = window.setInterval(() => void refresh(), 5_000)
-    return () => {
-      controller.abort()
-      window.clearInterval(timer)
-    }
-  }, [snapshot.handled])
+  const liveHandled = usePolled(loadHandled, NOTHING_HANDLED)
+  const liveCases = usePolled(loadCases, NO_CASES)
+  const handled = useMemo(() => mergeHandled(snapshot.handled, liveHandled), [snapshot.handled, liveHandled])
   const now = clockAfter(snapshot.now, snapshot.events, state.applied)
+  // Live cases from the voice agent sit in front of the scripted snapshot cases, on the same board.
   const cases = useMemo(
-    () => snapshot.cases.map((c) => withEvents(c, snapshot.events, state.applied)),
-    [snapshot, state.applied],
+    () => [...liveCases, ...snapshot.cases.map((c) => withEvents(c, snapshot.events, state.applied))],
+    [snapshot, state.applied, liveCases],
   )
   // The card of the case the latest event belongs to glows once as the event lands.
   const landed = state.applied > 0 ? (snapshot.events[state.applied - 1]?.caseId ?? null) : null
