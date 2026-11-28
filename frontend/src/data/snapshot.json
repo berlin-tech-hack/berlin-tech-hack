@@ -1,0 +1,1860 @@
+{
+ "now": "Sat 28 Nov · 10:00",
+ "teams": {
+  "gc": "Guest Communication",
+  "pm": "Property Management",
+  "gx": "Guest Experience"
+ },
+ "cases": [
+  {
+   "id": "S01",
+   "title": "No heating, family with a toddler",
+   "flat": "Lindenhof Loft 31",
+   "building": "Lindenhof, back building",
+   "city": "Berlin",
+   "guest": "Anna Zielińska",
+   "guestNote": "2 adults, son aged 2 · stays until Tue 1 Dec",
+   "cat": "Heating",
+   "urgency": "Urgent",
+   "due": "now",
+   "state": "needs_you",
+   "found": "guest",
+   "team": "pm",
+   "summary": "Boiler shows F.28 again: no heating, no hot water, 15°C in the flat. The reset helped only briefly. One electric heater is not enough.",
+   "next": {
+    "label": "Call Haustechnik Kowalczyk for a visit today",
+    "why": "The technician's entry lists a weekend call-out of 180 EUR plus hours. The owner wants a call before any repair over 300 EUR, so Property Management decides.",
+    "cost": "180 EUR + hours",
+    "needs": "click",
+    "alt": "Book Monday at the normal rate",
+    "altCost": "Normal rate",
+    "then": [
+     "Kowalczyk is asked to come today",
+     "Anna is told the time once it is confirmed",
+     "The owner gets the cost by email"
+    ],
+    "altThen": [
+     "A job is added for Monday morning",
+     "Anna is told and offered a second heater",
+     "Guest Experience is asked about a hotel"
+    ],
+    "short": "Call the technician today",
+    "altShort": "Book Monday instead",
+    "know": [
+     [
+      "Today",
+      "Weekend emergency, 180 EUR call-out plus hours",
+      "Technician's entry"
+     ],
+     [
+      "Monday",
+      "From 07:00 at the normal rate",
+      "Technician's entry"
+     ],
+     [
+      "Owner's rule",
+      "Wants a call before any repair over 300 EUR",
+      "Property notes"
+     ]
+    ],
+    "mainNote": "180 EUR call-out plus hours",
+    "altNote": "Normal rate. Two more nights without heating.",
+    "line": "Today costs 180 EUR call-out plus hours, Monday is the normal rate. The owner wants a call before any repair over 300 EUR.",
+    "call": {
+     "name": "Haustechnik Kowalczyk",
+     "phone": "+49 30 23125 986",
+     "speaks": "German and Polish",
+     "say": [
+      "Lindenhof Loft 31, back building. Own gas boiler, Vaillant ecoTEC from 2009.",
+      "It shows F.28 again. A reset helped only briefly.",
+      "A family with a two-year-old is in the flat, at 15°C.",
+      "Ask for a visit today. Weekend call-out is 180 EUR plus hours."
+     ]
+    },
+    "after": {
+     "status": "Waiting on the technician",
+     "ticks": "Book the heating technician",
+     "team": "pm",
+     "main": {
+      "act": "Called Haustechnik Kowalczyk. Visit today at {time}.",
+      "task": "Check the heating works after the {time} visit",
+      "reply": "Hi Anna, our heating technician comes today at {time}. Would a second heater for the bedroom help until then?"
+     },
+     "alt": {
+      "act": "Called Haustechnik Kowalczyk. They cannot come today, so the visit is booked for Monday.",
+      "task": "Check the heating works after Monday's visit",
+      "reply": "Hi Anna, I'm sorry: our technician cannot come before Monday. I'm checking what we can do for you until then and will write again within the hour."
+     }
+    }
+   },
+   "tasks": [
+    {
+     "team": "gc",
+     "text": "Tell Anna a technician is being organised",
+     "state": "done",
+     "by": "Lena, 09:04"
+    },
+    {
+     "team": "gc",
+     "text": "Point Anna to the electric heater in the hallway cupboard",
+     "state": "done",
+     "by": "Lena, 09:04"
+    },
+    {
+     "team": "gc",
+     "text": "Update Anna by 10:30",
+     "state": "open",
+     "by": "AI drafts"
+    },
+    {
+     "team": "pm",
+     "text": "Book the heating technician",
+     "state": "open"
+    },
+    {
+     "team": "pm",
+     "text": "Ask the owner about the boiler offer from 26 Nov",
+     "state": "open"
+    },
+    {
+     "team": "gx",
+     "text": "Decide: second heater, hotel or money back",
+     "state": "open"
+    }
+   ],
+   "timeline": [
+    {
+     "t": "Sat 07:48",
+     "who": "Anna",
+     "text": "Boiler shows F.28, no heating or hot water."
+    },
+    {
+     "t": "Sat 07:49",
+     "who": "AI",
+     "text": "Sent the boiler reset steps."
+    },
+    {
+     "t": "Sat 08:31",
+     "who": "Anna",
+     "text": "Reset worked for a while, F.28 is back. 15°C in the flat."
+    },
+    {
+     "t": "Sat 09:04",
+     "who": "Lena",
+     "text": "A technician is being organised. Electric heater is in the hallway cupboard."
+    },
+    {
+     "t": "Sat 09:11",
+     "who": "Anna",
+     "text": "One heater is not enough for the bedroom under the roof."
+    }
+   ],
+   "facts": [
+    [
+     "Boiler",
+     "Vaillant ecoTEC from 2009, own gas boiler for this flat"
+    ],
+    [
+     "Last repair",
+     "Ignition electrode cleaned. Technician recommends a new boiler."
+    ],
+    [
+     "Open offer",
+     "New boiler offer from Kowalczyk, email 26 Nov, not answered"
+    ],
+    [
+     "Same fault before",
+     "Owen Garrity, 10–14 Nov: a night without heating, compensation promised and never paid"
+    ],
+    [
+     "Owner",
+     "Lindenhof Grundbesitz GmbH (Frau Weiß)"
+    ],
+    [
+     "Technician",
+     "Haustechnik Kowalczyk · Mon–Fri 07:00–16:00, weekend emergency with surcharge"
+    ],
+    [
+     "Booking",
+     "Booking.com · paid · 2 adults, 1 child"
+    ]
+   ],
+   "sources": [
+    "Knowledge: Vaillant ecoTEC reset and error codes",
+    "Repair plan: Loft 31, Kowalczyk note",
+    "Email 26 Nov: Angebot Gastherme",
+    "Chat with Owen Garrity, November"
+   ],
+   "steps": [
+    "F.28 is an ignition failure on this boiler.",
+    "The reset was tried and failed again, so this is a repair, not something the guest can fix.",
+    "Loft 31 is in the back building with its own boiler; our technician there is Kowalczyk.",
+    "Today is Saturday: only the weekend emergency service is available.",
+    "A two-year-old in a 15°C flat makes this Urgent.",
+    "The same fault happened two weeks ago, so this is a repeat problem."
+   ],
+   "draft": "Hi Anna, I'm sorry you're still cold. We're calling our heating technician now for an emergency visit today. I'll confirm the time by 10:30. Would a second heater for the bedroom help in the meantime?",
+   "rule": "Urgent cases are handled at once. Repairs above the agreed budget need the owner's consent in writing.",
+   "plan": [
+    {
+     "text": "Reset steps sent",
+     "note": "F.28 came back",
+     "state": "done"
+    },
+    {
+     "text": "Electric heater pointed out",
+     "note": "Not enough for the bedroom",
+     "state": "done"
+    },
+    {
+     "text": "Technician",
+     "note": "Not booked: weekend surcharge",
+     "state": "stuck"
+    }
+   ],
+   "change": {
+    "t": "09:11",
+    "text": "Anna: one heater is not enough"
+   },
+   "wait": "49 min",
+   "real": {
+    "unit": "Lindenhof Loft 31",
+    "guests": [
+     {
+      "name": "Anna Zielińska",
+      "first": "Anna",
+      "channel": "Booking.com",
+      "via": "Booking.com",
+      "lang": "English",
+      "stay": "26 Nov – 1 Dec",
+      "state": "staying",
+      "paid": "paid",
+      "party": "2 adults, 1 child",
+      "note": "Son is 2 years old, travel cot requested",
+      "wait": "49 min"
+     }
+    ],
+    "msgs": [
+     {
+      "t": "Mon 2 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Anna, thank you for booking Lindenhof Loft 31 from 2026-11-26 to 2026-12-01! We will send you all check-in details two days before arrival."
+     },
+     {
+      "t": "Tue 24 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Anna, your stay at Lindenhof Loft 31 starts on 2026-11-26. Check-in from 15:00, check-out until 11:00.\nAddress: Lindenhofer Straße 38, 10437 Berlin. Back building, 3rd floor (top), no lift.\nYour personal code for all doors: 446749\n1. Courtyard gate: Enter your personal code on the keypad left of the big wooden gate, then press the key symbol. The small door in the gate opens.\n2. Back building door: Cross the courtyard. The back building (Hinterhaus) door has a keypad on the right. Same code.\n3. Apartment door: Apartment 31. Type your code on the small keypad next to the door and press the check mark. The lock turns by itself.\nWifi: Lindenhof-31 / Dachboden-3376\nIf you need anything, just reply to this message."
+     },
+     {
+      "t": "Thu 26 Nov",
+      "who": "Anna",
+      "kind": "guest",
+      "text": "We arrived, everything is great, thank you! Where is the travel cot?"
+     },
+     {
+      "t": "Thu 26 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Welcome Anna! The travel cot is in the cupboard in the hallway."
+     },
+     {
+      "t": "07:48",
+      "who": "Anna",
+      "kind": "guest",
+      "text": "Hello, there is no heating and no hot water since the night. The boiler in the bathroom shows F.28. It is 15 degrees in the apartment and our son is 2 years old. Please help."
+     },
+     {
+      "t": "07:49",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Good morning Anna, I am sorry to hear that. The boiler can be reset: press the round reset button with the flame symbol for about 3 seconds and wait 2 minutes. Please let me know if it starts again."
+     },
+     {
+      "t": "08:31",
+      "who": "Anna",
+      "kind": "guest",
+      "text": "We did it, it worked for some time and now it shows F.28 again. The radiators are getting cold again."
+     },
+     {
+      "t": "08:32",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Thank you for trying. I have passed this on to my colleagues, they will get back to you shortly."
+     },
+     {
+      "t": "09:04",
+      "who": "Lena",
+      "kind": "staff",
+      "text": "Hi Anna, this is Lena from Arbio. I am very sorry. We are organising a technician and will update you as soon as we know when he can come. In the cupboard in the hallway there is an electric heater you can use in the meantime."
+     },
+     {
+      "t": "09:11",
+      "who": "Anna",
+      "kind": "guest",
+      "text": "Thank you. One heater for the whole apartment? The bedroom is under the roof and very cold."
+     }
+    ],
+    "earlier": 0,
+    "related": [
+     "S12"
+    ]
+   }
+  },
+  {
+   "id": "S02",
+   "title": "Door lock battery at 9% before a late arrival",
+   "flat": "Lindenhof Studio 11",
+   "building": "Lindenhof, front building",
+   "city": "Berlin",
+   "guest": "Daniel Okafor",
+   "guestNote": "arrives tonight around 23:30, self check-in",
+   "cat": "Access",
+   "urgency": "High",
+   "due": "before 18:00",
+   "state": "needs_you",
+   "found": "data",
+   "team": "pm",
+   "summary": "The smart lock on Studio 11 is at 9% battery. Daniel lands late from Lagos and checks in alone around 23:30, when only the night phone is staffed.",
+   "next": {
+    "label": "Add a repair job: change lock batteries today",
+    "why": "Sophie Wendt changed them last time (4x AA). If it fails tonight, the backups are the key box in the bike room and Sophie, who is on call with the spare keys.",
+    "needs": "click",
+    "alt": "Send Daniel the key box steps as a backup",
+    "short": "Add a job: change the lock batteries",
+    "altShort": "Send Daniel the key box steps",
+    "know": [
+     [
+      "Lock battery",
+      "9%, last seen 09:58",
+      "Lock data"
+     ],
+     [
+      "Arrival",
+      "Daniel checks in himself tonight, around 23:30",
+      "Booking"
+     ],
+     [
+      "Backup",
+      "Key box in the bike room",
+      "Flat notes"
+     ]
+    ],
+    "mainNote": "Sophie Wendt changed them last time (4x AA)",
+    "altNote": "The lock may still fail tonight",
+    "line": "The lock is at 9% and Daniel checks in himself around 23:30."
+   },
+   "tasks": [
+    {
+     "team": "pm",
+     "text": "Change the lock batteries before 18:00",
+     "state": "open"
+    },
+    {
+     "team": "gc",
+     "text": "Send Daniel the key box backup",
+     "state": "open",
+     "by": "AI drafts"
+    }
+   ],
+   "timeline": [
+    {
+     "t": "Fri",
+     "who": "Daniel",
+     "text": "Is a late arrival fine?"
+    },
+    {
+     "t": "Fri",
+     "who": "AI",
+     "text": "Yes, self check-in works at any time."
+    },
+    {
+     "t": "Sat 09:58",
+     "who": "System",
+     "text": "Lock Lindenhof 11 reports battery 9%."
+    }
+   ],
+   "facts": [
+    [
+     "Lock",
+     "Battery smart lock, 9%, last seen 09:58"
+    ],
+    [
+     "Other locks",
+     "Loft 31: 47% · Flat 21: 64% · Flat 02: 81%"
+    ],
+    [
+     "Backup",
+     "Key box in the bike room"
+    ],
+    [
+     "Night",
+     "Guest line forwards to the night phone (Marek)"
+    ]
+   ],
+   "sources": [
+    "Smart locks: Lindenhof 11",
+    "Reservation: arrival time 23:30",
+    "Knowledge: Studio 11 door and keypad"
+   ],
+   "steps": [
+    "Battery is far below the other locks.",
+    "The guest arrives after 23:00, when a failure is hardest to fix.",
+    "No battery job is planned in the repair plan."
+   ],
+   "draft": "Hi Daniel, you're all set for tonight. Just in case the keypad ever fails, there is a key box in the bike room. I'll send you the code this evening.",
+   "plan": [
+    {
+     "text": "Late arrival confirmed",
+     "note": "Friday",
+     "state": "done"
+    },
+    {
+     "text": "Lock battery checked",
+     "note": "9%, the other Lindenhof locks are 47% or more",
+     "state": "stuck"
+    }
+   ],
+   "change": {
+    "t": "09:58",
+    "text": "Lock reports 9% battery"
+   },
+   "real": {
+    "unit": "Lindenhof Studio 11",
+    "guests": [
+     {
+      "name": "Daniel Okafor",
+      "first": "Daniel",
+      "channel": "Booking.com",
+      "via": "Booking.com",
+      "lang": "English",
+      "stay": "28 Nov – 1 Dec",
+      "state": "arrives soon",
+      "paid": "not charged yet",
+      "party": "1 adult",
+      "note": "",
+      "wait": ""
+     }
+    ],
+    "msgs": [
+     {
+      "t": "Mon 9 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Daniel, thank you for booking Lindenhof Studio 11 from 2026-11-28 to 2026-12-01! We will send you all check-in details two days before arrival."
+     },
+     {
+      "t": "Thu 26 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Daniel, your stay at Lindenhof Studio 11 starts on 2026-11-28. Check-in from 15:00, check-out until 11:00.\nAddress: Lindenhofer Straße 38, 10437 Berlin. Front building, 1st floor, door on the left.\nYour personal code for all doors: 833445\n1. Courtyard gate: Enter your personal code on the keypad left of the big wooden gate, then press the key symbol. The small door in the gate opens.\n2. Front building door: From the courtyard, the front building door is the first door on the left. It is open during the day. From 22:00 to 06:00 use your code on the small keypad.\n3. Apartment door: Apartment 11. Type your code on the small keypad next to the door and press the check mark. The lock turns by itself.\nWifi: Lindenhof-11 / Kastanie-2203\nIf you need anything, just reply to this message."
+     },
+     {
+      "t": "Fri 27 Nov",
+      "who": "Daniel",
+      "kind": "guest",
+      "text": "Hello, my flight from Lagos lands in Frankfurt and I connect to Berlin. I will arrive late, maybe around 23:30. Is self check-in possible?"
+     },
+     {
+      "t": "Fri 27 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hello Daniel, yes, check-in is self check-in with your personal code, you can arrive any time after 15:00. Your code and the steps are in your check-in message."
+     }
+    ],
+    "earlier": 0,
+    "related": []
+   }
+  },
+  {
+   "id": "S08",
+   "title": "Two bookings for the same flat, 4–6 Dec",
+   "flat": "Kanalblick Work and Stay 1.2",
+   "building": "Kanalblick",
+   "city": "Berlin",
+   "guest": "Robert Kline × Mei Tanaka",
+   "guestNote": "Kline: Expedia 3–6 Dec · Tanaka: Airbnb 4–7 Dec",
+   "cat": "Booking",
+   "urgency": "High",
+   "due": "today",
+   "state": "needs_you",
+   "found": "data",
+   "team": "gx",
+   "summary": "Robert Kline (booked 26 Nov on Expedia) and Mei Tanaka (booked 12 Nov on Airbnb) overlap for two nights. Neither guest knows yet.",
+   "next": {
+    "label": "Offer Robert Kline a move to another flat",
+    "why": "Mei Tanaka booked first. Moving a guest is cheaper five days ahead than on arrival day.",
+    "needs": "click",
+    "alt": "Move Mei Tanaka instead",
+    "short": "Offer Robert Kline another flat",
+    "altShort": "Move Mei Tanaka instead",
+    "know": [
+     [
+      "Mei Tanaka",
+      "Booked 12 Nov on Airbnb",
+      "Booking"
+     ],
+     [
+      "Robert Kline",
+      "Booked 26 Nov on Expedia",
+      "Booking"
+     ],
+     [
+      "Overlap",
+      "Two nights, 4–6 Dec. Neither guest knows yet.",
+      "Calendar"
+     ]
+    ],
+    "mainNote": "He booked second",
+    "altNote": "She booked first",
+    "line": "Mei Tanaka booked two weeks before Robert Kline."
+   },
+   "tasks": [
+    {
+     "team": "gx",
+     "text": "Choose who moves and where",
+     "state": "open"
+    },
+    {
+     "team": "gc",
+     "text": "Tell the guest who moves",
+     "state": "open",
+     "by": "AI drafts"
+    }
+   ],
+   "timeline": [
+    {
+     "t": "12 Nov",
+     "who": "System",
+     "text": "Mei Tanaka books 4–7 Dec on Airbnb."
+    },
+    {
+     "t": "26 Nov",
+     "who": "System",
+     "text": "Robert Kline books 3–6 Dec on Expedia."
+    },
+    {
+     "t": "Sat 10:00",
+     "who": "AI",
+     "text": "Found the overlap."
+    }
+   ],
+   "facts": [
+    [
+     "Before",
+     "Henrik Lund stays until 3 Dec"
+    ],
+    [
+     "After",
+     "Andreas Steiner from 12 Dec"
+    ]
+   ],
+   "sources": [
+    "Reservations: Kanalblick 1.2"
+   ],
+   "steps": [
+    "Two confirmed bookings share the nights of 4 and 5 Dec.",
+    "The earlier booking keeps the flat by default."
+   ],
+   "draft": "",
+   "rule": "Guest Experience checks for double bookings every day. It only counts when both guests have paid.",
+   "change": {
+    "t": "10:00",
+    "text": "Found the overlap"
+   },
+   "real": {
+    "unit": "Kanalblick Work and Stay",
+    "guests": [
+     {
+      "name": "Robert Kline",
+      "first": "Robert",
+      "channel": "Expedia",
+      "via": "Expedia",
+      "lang": "English",
+      "stay": "3 Dec – 6 Dec",
+      "state": "booked",
+      "paid": "paid",
+      "party": "2 adults",
+      "note": "",
+      "wait": ""
+     },
+     {
+      "name": "Mei Tanaka",
+      "first": "Mei",
+      "channel": "Airbnb",
+      "via": "Airbnb",
+      "lang": "English",
+      "stay": "4 Dec – 7 Dec",
+      "state": "booked",
+      "paid": "paid",
+      "party": "2 adults",
+      "note": "",
+      "wait": ""
+     }
+    ],
+    "msgs": [
+     {
+      "t": "Thu 12 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Mei, thank you for booking Kanalblick Work and Stay from 2026-12-04 to 2026-12-07! We will send you all check-in details two days before arrival."
+     },
+     {
+      "t": "Thu 26 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Robert, thank you for booking Kanalblick Work and Stay from 2026-12-03 to 2026-12-06! We will send you all check-in details two days before arrival."
+     }
+    ],
+    "earlier": 0,
+    "related": [
+     "S09"
+    ]
+   }
+  },
+  {
+   "id": "S03",
+   "title": "Mould in the bathroom, child with asthma",
+   "flat": "Lindenhof Garden Flat 02",
+   "building": "Lindenhof, back building",
+   "city": "Berlin",
+   "guest": "Camille Moreau",
+   "guestNote": "2 adults, 2 children · until Wed 2 Dec",
+   "cat": "Health",
+   "urgency": "Urgent",
+   "due": "now",
+   "state": "needs_you",
+   "found": "guest",
+   "team": "gx",
+   "summary": "Black mould on the bathroom ceiling and behind the washing machine. The daughter has asthma and coughed all night. They ask to move for the last four nights.",
+   "next": {
+    "label": "Offer a move to a free flat for four nights",
+    "why": "Mould keeps coming back here (March 2025, January and October 2026) despite anti-mould paint and a dehumidifier.",
+    "needs": "click",
+    "alt": "Offer a hotel"
+   },
+   "tasks": [
+    {
+     "team": "gx",
+     "text": "Find a free flat or hotel",
+     "state": "open"
+    },
+    {
+     "team": "pm",
+     "text": "Get the mould treated properly",
+     "state": "open"
+    }
+   ],
+   "timeline": [],
+   "facts": [
+    [
+     "History",
+     "Mould reported 15 Oct, and before in 03/2025 and 01/2026. Anti-mould paint on 16 Oct by Malermeister Kunz, dehumidifier on 21 Oct."
+    ]
+   ],
+   "sources": [
+    "Knowledge: Garden Flat 02 mould history"
+   ],
+   "steps": [],
+   "draft": "",
+   "wait": "8 min",
+   "real": {
+    "unit": "Lindenhof Garden Flat 02",
+    "guests": [
+     {
+      "name": "Camille Moreau",
+      "first": "Camille",
+      "channel": "Airbnb",
+      "via": "Airbnb",
+      "lang": "French",
+      "stay": "26 Nov – 2 Dec",
+      "state": "staying",
+      "paid": "paid",
+      "party": "2 adults, 2 children",
+      "note": "Children 6 and 9",
+      "wait": "8 min"
+     }
+    ],
+    "msgs": [
+     {
+      "t": "Mon 12 Oct",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Camille, thank you for booking Lindenhof Garden Flat 02 from 2026-11-26 to 2026-12-02! We will send you all check-in details two days before arrival."
+     },
+     {
+      "t": "Tue 24 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Camille, your stay at Lindenhof Garden Flat 02 starts on 2026-11-26. Check-in from 15:00, check-out until 11:00.\nAddress: Lindenhofer Straße 38, 10437 Berlin. Back building, ground floor, door straight ahead.\nYour personal code for all doors: 835261\n1. Courtyard gate: Enter your personal code on the keypad left of the big wooden gate, then press the key symbol. The small door in the gate opens.\n2. Back building door: Cross the courtyard. The back building (Hinterhaus) door has a keypad on the right. Same code.\n3. Apartment door: Apartment 02. Type your code on the small keypad next to the door and press the check mark. The lock turns by itself.\nWifi: Lindenhof-02 / Gartenhof-5520\nIf you need anything, just reply to this message."
+     },
+     {
+      "t": "Thu 26 Nov",
+      "who": "Camille",
+      "kind": "guest",
+      "text": "Bonjour, we arrived, the apartment is lovely, thank you."
+     },
+     {
+      "t": "09:30",
+      "who": "Camille",
+      "kind": "guest",
+      "text": "Hello, we noticed black mould in the bathroom, in the corner of the ceiling and behind the washing machine (photos attached). Our daughter has asthma and she coughed a lot this night. We are worried. Is it possible to move to another apartment? We have 4 more nights."
+     },
+     {
+      "t": "09:31",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Thank you for letting us know. For good air in the bathroom, please open the window for 10 minutes after showering. I have passed this on to my colleagues, they will get back to you shortly."
+     },
+     {
+      "t": "09:52",
+      "who": "Camille",
+      "kind": "guest",
+      "text": "We do open the window. This is not from us, it was there when we arrived."
+     }
+    ],
+    "earlier": 0,
+    "related": []
+   }
+  },
+  {
+   "id": "S11",
+   "title": "Bed bugs, next guest arrives tomorrow",
+   "flat": "Stadtbahn Studio",
+   "building": "Stadtbahn",
+   "city": "Vienna",
+   "guest": "Chloé Laurent",
+   "guestNote": "until Sun 29 Nov · next: Mateusz Wójcik, Sun 11:00",
+   "cat": "Pests",
+   "urgency": "Urgent",
+   "due": "now",
+   "state": "needs_you",
+   "found": "guest",
+   "team": "gx",
+   "summary": "Itchy bites and small brown bugs at the mattress seam. She will not sleep there tonight. A new guest arrives tomorrow.",
+   "next": {
+    "label": "Block the flat and move tomorrow's guest",
+    "why": "A guest on 19 Nov already reported itchy red spots. Pest control needs two visits 14 days apart.",
+    "needs": "click"
+   },
+   "tasks": [
+    {
+     "team": "gx",
+     "text": "Hotel for Chloé tonight",
+     "state": "open"
+    },
+    {
+     "team": "pm",
+     "text": "Call pest control and inform the owner",
+     "state": "open"
+    },
+    {
+     "team": "gx",
+     "text": "Move Mateusz Wójcik",
+     "state": "open"
+    }
+   ],
+   "timeline": [],
+   "facts": [
+    [
+     "Owner",
+     "Herbert Lechner: call him before anyone enters. He chooses the pest control company himself."
+    ]
+   ],
+   "sources": [
+    "Chat 19 Nov: itchy red spots"
+   ],
+   "steps": [],
+   "draft": "",
+   "wait": "45 min",
+   "real": {
+    "unit": "Stadtbahn Studio",
+    "guests": [
+     {
+      "name": "Chloé Laurent",
+      "first": "Chloé",
+      "channel": "Airbnb",
+      "via": "Airbnb",
+      "lang": "French",
+      "stay": "25 Nov – 29 Nov",
+      "state": "staying",
+      "paid": "paid",
+      "party": "1 adult",
+      "note": "",
+      "wait": "45 min"
+     }
+    ],
+    "msgs": [
+     {
+      "t": "Tue 3 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Chloé, thank you for booking Stadtbahn Studio from 2026-11-25 to 2026-11-29! We will send you all check-in details two days before arrival."
+     },
+     {
+      "t": "Mon 23 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Chloé, your stay at Stadtbahn Studio starts on 2026-11-25. Check-in from 15:00, check-out until 10:00.\nAddress: Stadtbahngasse 3/14, 1150 Wien. 3rd floor, Top 14, no lift.\nKeys: KeyPoint locker in the Trafik (kiosk) at the corner Stadtbahngasse / Felberstraße, pickup code 95881. Open Mon to Sat 6:00 to 19:00, Sunday closed.\nWifi: Lechner-Top14 / westbahn14\nIf you need anything, just reply to this message."
+     },
+     {
+      "t": "Wed 25 Nov",
+      "who": "Chloé",
+      "kind": "guest",
+      "text": "Got the keys at the kiosk, all good."
+     },
+     {
+      "t": "09:15",
+      "who": "Chloé",
+      "kind": "guest",
+      "text": "Hello, I woke up with many itchy red bites on my arms and neck. When I lifted the sheet I saw small brown bugs at the seam of the mattress. I think these are bed bugs. I am disgusted and I will not sleep here another night. What do you do?"
+     },
+     {
+      "t": "09:16",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "I am very sorry to hear that, Chloé. I have passed this on to my colleagues, they will get back to you shortly."
+     }
+    ],
+    "earlier": 0,
+    "related": []
+   }
+  },
+  {
+   "id": "S12",
+   "title": "Promised compensation never paid, review due today",
+   "flat": "Lindenhof Loft 31",
+   "building": "Lindenhof, back building",
+   "city": "Berlin",
+   "guest": "Owen Garrity",
+   "guestNote": "stayed 10–14 Nov · asks for 40% back",
+   "cat": "Compensation",
+   "urgency": "High",
+   "due": "today",
+   "state": "needs_you",
+   "found": "guest",
+   "team": "gx",
+   "summary": "Two weeks ago Owen was told someone would contact him about a night without heating. Nobody did. Today is his last day to write a review.",
+   "next": {
+    "label": "Offer compensation for the cold night",
+    "why": "Same boiler as Anna's case today.",
+    "needs": "click"
+   },
+   "tasks": [
+    {
+     "team": "gx",
+     "text": "Decide the amount and answer today",
+     "state": "open"
+    }
+   ],
+   "timeline": [],
+   "facts": [],
+   "sources": [],
+   "steps": [],
+   "draft": "",
+   "wait": "1 h 48 min",
+   "real": {
+    "unit": "Lindenhof Loft 31",
+    "guests": [
+     {
+      "name": "Owen Garrity",
+      "first": "Owen",
+      "channel": "Airbnb",
+      "via": "Airbnb",
+      "lang": "English",
+      "stay": "10 Nov – 14 Nov",
+      "state": "left",
+      "paid": "paid",
+      "party": "2 adults",
+      "note": "",
+      "wait": "1 h 48 min"
+     }
+    ],
+    "msgs": [
+     {
+      "t": "Tue 10 Nov",
+      "who": "Owen",
+      "kind": "guest",
+      "text": "Hi, we're in. Lovely place!"
+     },
+     {
+      "t": "Wed 11 Nov",
+      "who": "Owen",
+      "kind": "guest",
+      "text": "Hi, the heating is off and the display on the boiler says F28. It's freezing."
+     },
+     {
+      "t": "Wed 11 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Owen, sorry about that. The boiler can be reset: press the round reset button with the flame symbol for about 3 seconds and wait 2 minutes."
+     },
+     {
+      "t": "Wed 11 Nov",
+      "who": "Owen",
+      "kind": "guest",
+      "text": "Reset didn't help, it goes off again after a few minutes."
+     },
+     {
+      "t": "Wed 11 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Thank you for trying. I have passed this on to my colleagues, they will get back to you shortly."
+     },
+     {
+      "t": "Wed 11 Nov",
+      "who": "Tomás",
+      "kind": "staff",
+      "text": "Hi Owen, Tomás here. So sorry! A technician will come tomorrow morning. My colleague Sophie will bring you an electric heater tonight, around 21:30."
+     },
+     {
+      "t": "Wed 11 Nov",
+      "who": "Owen",
+      "kind": "guest",
+      "text": "Heater arrived, thanks."
+     },
+     {
+      "t": "Thu 12 Nov",
+      "who": "Owen",
+      "kind": "guest",
+      "text": "Technician was here, heating works again. Not great to be cold for a night and to wait all morning though."
+     },
+     {
+      "t": "Thu 12 Nov",
+      "who": "Tomás",
+      "kind": "staff",
+      "text": "Glad it works again! I am really sorry for the cold night. My colleagues from Guest Experience will get in touch with you about a gesture after your stay."
+     },
+     {
+      "t": "Sat 14 Nov",
+      "who": "Owen",
+      "kind": "guest",
+      "text": "Checked out, keys not needed I guess. Bye"
+     },
+     {
+      "t": "08:12",
+      "who": "Owen",
+      "kind": "guest",
+      "text": "Hi, two weeks ago you told me someone would contact me about compensation for the night without heating. Nobody did. I paid 4 nights, one of them we froze and the next day we waited for the technician until noon. I think 40% back is fair. Otherwise I will mention it in my review, today is the last day I can write it."
+     },
+     {
+      "t": "08:13",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Thank you for your message, Owen. I have passed this on to my colleagues, they will get back to you shortly."
+     }
+    ],
+    "earlier": 2,
+    "related": [
+     "S01"
+    ]
+   }
+  },
+  {
+   "id": "S06",
+   "title": "Late check-out meets early check-in",
+   "flat": "Hofgarten Family 7",
+   "building": "Hofgarten",
+   "city": "Vienna",
+   "guest": "Hoffmann → Berger",
+   "guestNote": "cleaning planned for 11:00 · Berger arrives with dog and child",
+   "cat": "Timing",
+   "urgency": "High",
+   "due": "before 11:00",
+   "state": "needs_you",
+   "found": "guest",
+   "team": "gc",
+   "summary": "The leaving guest wants a late check-out, the arriving guest wants in early, and the cleaning is planned for 11:00. The smoke detector has been beeping since 03:12.",
+   "next": {
+    "label": "Send both guests times that fit the cleaning",
+    "why": "Cleaning needs the flat empty from 11:00.",
+    "needs": "click"
+   },
+   "tasks": [
+    {
+     "team": "gc",
+     "text": "Answer both guests",
+     "state": "open",
+     "by": "AI drafts"
+    },
+    {
+     "team": "pm",
+     "text": "Replace the smoke detector (spares are in the Vienna office)",
+     "state": "open"
+    }
+   ],
+   "timeline": [],
+   "facts": [],
+   "sources": [],
+   "steps": [],
+   "draft": "",
+   "wait": "1 h 20 min",
+   "real": {
+    "unit": "Hofgarten Family 7",
+    "guests": [
+     {
+      "name": "Markus Hoffmann",
+      "first": "Markus",
+      "channel": "Airbnb",
+      "via": "Airbnb",
+      "lang": "German",
+      "stay": "25 Nov – 28 Nov",
+      "state": "staying",
+      "paid": "paid",
+      "party": "2 adults, 2 children",
+      "note": "",
+      "wait": "1 h 20 min"
+     },
+     {
+      "name": "Emma Berger",
+      "first": "Emma",
+      "channel": "Booking.com",
+      "via": "Booking.com",
+      "lang": "German",
+      "stay": "28 Nov – 1 Dec",
+      "state": "arrives soon",
+      "paid": "partly paid",
+      "party": "2 adults, 1 child, 1 pet",
+      "note": "Dog (beagle). Daughter 4 years.",
+      "wait": "30 min"
+     }
+    ],
+    "msgs": [
+     {
+      "t": "Mon 23 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Markus, your stay at Hofgarten Family 7 starts on 2026-11-25. Check-in from 15:00, check-out until 10:00.\nAddress: Hofgartengasse 12, 1050 Wien. 2nd floor, Top 7.\nYour personal code for all doors: 779659\n1. Building door: Keypad on the right of the big entrance door. Enter your code and press the key.\n3. Apartment door: Apartment Top 7. Type your code on the small keypad next to the door and press the check mark. The lock turns by itself.\nWifi: Hofgarten-Top7 / Sachertorte-7070\nIf you need anything, just reply to this message."
+     },
+     {
+      "t": "Thu 26 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Emma, your stay at Hofgarten Family 7 starts on 2026-11-28. Check-in from 15:00, check-out until 10:00.\nAddress: Hofgartengasse 12, 1050 Wien. 2nd floor, Top 7.\nYour personal code for all doors: 897801\n1. Building door: Keypad on the right of the big entrance door. Enter your code and press the key.\n3. Apartment door: Apartment Top 7. Type your code on the small keypad next to the door and press the check mark. The lock turns by itself.\nWifi: Hofgarten-Top7 / Sachertorte-7070\nIf you need anything, just reply to this message."
+     },
+     {
+      "t": "03:12",
+      "who": "Markus",
+      "kind": "guest",
+      "text": "Hallo, der Rauchmelder im Kinderzimmer piept alle paar Sekunden, die Kinder können nicht schlafen. Was sollen wir tun?"
+     },
+     {
+      "t": "03:13",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Danke für Ihre Nachricht. Ich habe das an meine Kolleginnen und Kollegen weitergegeben, sie melden sich in Kürze."
+     },
+     {
+      "t": "03:40",
+      "who": "Markus",
+      "kind": "guest",
+      "text": "Hallo?? Wir haben ihn jetzt mit einem Handtuch umwickelt, hilft nicht viel."
+     },
+     {
+      "t": "07:55",
+      "who": "Emma",
+      "kind": "guest",
+      "text": "Guten Morgen! Wir kommen mit dem Nachtzug um 08:30 am Hauptbahnhof an, mit unserer Tochter (4) und unserem Hund. Können wir schon um 9 Uhr in die Wohnung? Sonst wissen wir nicht wohin mit Kind, Hund und Gepäck."
+     },
+     {
+      "t": "07:56",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Guten Morgen Emma! Check-in ist ab 15:00 Uhr möglich. Für das Gepäck gibt es am Hauptbahnhof Schließfächer und eine Gepäckaufbewahrung (6 bis 22 Uhr)."
+     },
+     {
+      "t": "08:40",
+      "who": "Markus",
+      "kind": "guest",
+      "text": "Guten Morgen. Wir haben kaum geschlafen. Können wir bitte bis 13 Uhr bleiben? Unser Zug geht erst um 14:30."
+     },
+     {
+      "t": "08:41",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Guten Morgen Markus. Ich habe das an meine Kolleginnen und Kollegen weitergegeben, sie melden sich in Kürze."
+     },
+     {
+      "t": "08:50",
+      "who": "Emma",
+      "kind": "guest",
+      "text": "Danke, aber mit Hund und Kind 6 Stunden warten ist schwierig. Gibt es keine Möglichkeit?"
+     },
+     {
+      "t": "08:51",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Ich verstehe. Ich habe das an meine Kolleginnen und Kollegen weitergegeben, sie melden sich in Kürze."
+     },
+     {
+      "t": "09:30",
+      "who": "Emma",
+      "kind": "guest",
+      "text": "Wir sitzen jetzt in einem Café am Hauptbahnhof."
+     }
+    ],
+    "earlier": 2,
+    "related": []
+   }
+  },
+  {
+   "id": "S05",
+   "title": "Told the washing machine works, but it is out of order",
+   "flat": "Kanalblick Loft",
+   "building": "Kanalblick",
+   "city": "Berlin",
+   "guest": "Carlos Medina",
+   "guestNote": "arrives today around 15:00, 5 guests · door code changes on 1 Dec",
+   "cat": "Equipment",
+   "urgency": "Medium",
+   "due": "today",
+   "state": "needs_you",
+   "found": "guest",
+   "team": "gc",
+   "summary": "Carlos asked if the flat has a washing machine, to wash football kits on Sunday. The automatic reply said yes, but it is marked out of order.",
+   "next": {
+    "label": "Tell Carlos the washing machine is out of order",
+    "why": "The washing machine is marked out of order in our data; a guest on 19 Nov reported it too.",
+    "needs": "click"
+   },
+   "tasks": [
+    {
+     "team": "gc",
+     "text": "Apologise and correct the washing machine answer",
+     "state": "open",
+     "by": "AI drafts"
+    },
+    {
+     "team": "pm",
+     "text": "Repair the washing machine",
+     "state": "open"
+    },
+    {
+     "team": "gc",
+     "text": "Send the new door code before 1 Dec",
+     "state": "open",
+     "by": "AI drafts"
+    }
+   ],
+   "timeline": [],
+   "facts": [],
+   "sources": [],
+   "steps": [],
+   "draft": "",
+   "plan": [
+    {
+     "text": "Check-in time answered",
+     "note": "From 15:00",
+     "state": "done"
+    },
+    {
+     "text": "Told Carlos the washing machine works",
+     "note": "Wrong: it is marked out of order",
+     "state": "stuck"
+    }
+   ],
+   "wait": "1 h 5 min",
+   "real": {
+    "unit": "Kanalblick Loft",
+    "guests": [
+     {
+      "name": "Carlos Medina",
+      "first": "Carlos",
+      "channel": "Airbnb",
+      "via": "Airbnb",
+      "lang": "Spanish",
+      "stay": "28 Nov – 2 Dec",
+      "state": "arrives soon",
+      "paid": "paid",
+      "party": "5 adults",
+      "note": "",
+      "wait": "1 h 5 min"
+     }
+    ],
+    "msgs": [
+     {
+      "t": "Tue 20 Oct",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Carlos, thank you for booking Kanalblick Loft from 2026-11-28 to 2026-12-02! We will send you all check-in details two days before arrival."
+     },
+     {
+      "t": "Mon 2 Nov",
+      "who": "Carlos",
+      "kind": "guest",
+      "text": "Hi, can we book the garage space? We come by car."
+     },
+     {
+      "t": "Mon 2 Nov",
+      "who": "Tomás",
+      "kind": "staff",
+      "text": "Hi Carlos, done! The garage space is booked for your 4 nights, 15 EUR per night, we added it to your reservation."
+     },
+     {
+      "t": "Thu 26 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Carlos, your stay at Kanalblick Loft starts on 2026-11-28. Check-in from 15:00, check-out until 11:00.\nAddress: Am Kanalbogen 7, 12047 Berlin. 4th floor, left of the lift.\nBuilding door code: 4471#\nKey box in the bike room (ground floor, right of the elevator), box 4.1, code 3307.\nGarage: Garage space no. 17. Remote control is in the kitchen drawer left of the stove. Entry from Kanalgasse.\nWifi: Kanalblick-41 / Ufer-4410-Loft\nIf you need anything, just reply to this message."
+     },
+     {
+      "t": "08:55",
+      "who": "Carlos",
+      "kind": "guest",
+      "text": "Hola! We are 5 friends coming by car from Hamburg, we arrive around 15:00. Is the apartment ready? Also do you have a washing machine? We need to wash our football kits after the match on Sunday."
+     },
+     {
+      "t": "08:56",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hola Carlos! Check-in is from 15:00. Yes, the apartment has a washing machine and a dryer in the bathroom."
+     }
+    ],
+    "earlier": 0,
+    "related": []
+   }
+  },
+  {
+   "id": "S10",
+   "title": "Noise complaint and police at the penthouse",
+   "flat": "Hofgarten Penthouse Top 12",
+   "building": "Hofgarten",
+   "city": "Vienna",
+   "guest": "Rhys Pendlebury",
+   "guestNote": "staying · leaves Sun 29 Nov",
+   "cat": "Noise",
+   "urgency": "High",
+   "due": "today",
+   "state": "needs_you",
+   "found": "data",
+   "team": "pm",
+   "summary": "Building management reports a party until 02:30 and a police visit. It is the third complaint this year. They want a statement by Monday.",
+   "next": {
+    "label": "Remind the guest of the house rules now",
+    "why": "A second loud night would reach the owner again.",
+    "needs": "click"
+   },
+   "tasks": [
+    {
+     "team": "gc",
+     "text": "Message the guest",
+     "state": "open",
+     "by": "AI drafts"
+    },
+    {
+     "team": "pm",
+     "text": "Statement to building management by Mon",
+     "state": "open"
+    }
+   ],
+   "timeline": [],
+   "facts": [
+    [
+     "Owner",
+     "Sabine Reiter"
+    ]
+   ],
+   "sources": [
+    "Email 28 Nov 09:41: Lärmbeschwerde"
+   ],
+   "steps": [],
+   "draft": "",
+   "plan": [
+    {
+     "text": "Told the guest friends are fine",
+     "note": "Wrong: max 4 guests, no visitors after 22:00",
+     "state": "stuck"
+    }
+   ],
+   "real": {
+    "unit": "Hofgarten Penthouse",
+    "guests": [
+     {
+      "name": "Rhys Pendlebury",
+      "first": "Rhys",
+      "channel": "Booking.com",
+      "via": "Booking.com",
+      "lang": "English",
+      "stay": "26 Nov – 29 Nov",
+      "state": "staying",
+      "paid": "paid",
+      "party": "4 adults",
+      "note": "",
+      "wait": ""
+     }
+    ],
+    "msgs": [
+     {
+      "t": "Fri 20 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Rhys, thank you for booking Hofgarten Penthouse from 2026-11-26 to 2026-11-29! We will send you all check-in details two days before arrival."
+     },
+     {
+      "t": "Tue 24 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Rhys, your stay at Hofgarten Penthouse starts on 2026-11-26. Check-in from 15:00, check-out until 10:00.\nAddress: Hofgartengasse 12, 1050 Wien. Attic floor (DG), Top 12, lift to 4th floor then one flight of stairs.\nYour personal code for all doors: 975171\n1. Building door: Keypad on the right of the big entrance door. Enter your code and press the key.\n3. Apartment door: Apartment Top 12. Type your code on the small keypad next to the door and press the check mark. The lock turns by itself.\nWifi: Hofgarten-PH / Dachterrasse-1212\nIf you need anything, just reply to this message."
+     },
+     {
+      "t": "Thu 26 Nov",
+      "who": "Rhys",
+      "kind": "guest",
+      "text": "Hi! Can we invite a few friends for dinner on Friday?"
+     },
+     {
+      "t": "Thu 26 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Of course! Please respect the quiet hours between 22:00 and 06:00."
+     }
+    ],
+    "earlier": 0,
+    "related": []
+   }
+  },
+  {
+   "id": "S07",
+   "title": "Extension request clashes with the next booking",
+   "flat": "Hofgarten Classic 3",
+   "building": "Hofgarten",
+   "city": "Vienna",
+   "guest": "Arjun Mehta",
+   "guestNote": "until Mon 30 Nov · wants to stay until 7 Dec",
+   "cat": "Booking",
+   "urgency": "Medium",
+   "due": "today",
+   "state": "needs_you",
+   "found": "guest",
+   "team": "gc",
+   "summary": "Arjun wants to extend to 7 Dec. Laura Bianchi arrives in the same flat on 2 Dec, so only two extra nights are free.",
+   "next": {
+    "label": "Offer Arjun to stay here until 2 Dec",
+    "why": "Laura Bianchi arrives in this flat on 2 Dec. For the rest of the week he would need another flat.",
+    "needs": "click"
+   },
+   "tasks": [],
+   "timeline": [],
+   "facts": [],
+   "sources": [],
+   "steps": [],
+   "draft": "",
+   "wait": "1 h 55 min",
+   "real": {
+    "unit": "Hofgarten Classic 3",
+    "guests": [
+     {
+      "name": "Arjun Mehta",
+      "first": "Arjun",
+      "channel": "Direct booking",
+      "via": "email",
+      "lang": "English",
+      "stay": "23 Nov – 30 Nov",
+      "state": "staying",
+      "paid": "payment pending",
+      "party": "1 adult",
+      "note": "",
+      "wait": "1 h 55 min"
+     }
+    ],
+    "msgs": [
+     {
+      "t": "Tue 10 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Arjun, thank you for booking Hofgarten Classic 3 from 2026-11-23 to 2026-11-30! We will send you all check-in details two days before arrival."
+     },
+     {
+      "t": "Sat 21 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Arjun, your stay at Hofgarten Classic 3 starts on 2026-11-23. Check-in from 15:00, check-out until 10:00.\nAddress: Hofgartengasse 12, 1050 Wien. 1st floor, Top 3.\nYour personal code for all doors: 970193\n1. Building door: Keypad on the right of the big entrance door. Enter your code and press the key.\n3. Apartment door: Apartment Top 3. Type your code on the small keypad next to the door and press the check mark. The lock turns by itself.\nWifi: Hofgarten-Top3 / Melange-3301\nIf you need anything, just reply to this message."
+     },
+     {
+      "t": "Mon 23 Nov",
+      "who": "Arjun",
+      "kind": "guest",
+      "text": "Arrived, all good. Could you send the invoice to Fennwick & Doyle again like last time?"
+     },
+     {
+      "t": "Mon 23 Nov",
+      "who": "Aylin",
+      "kind": "staff",
+      "text": "Hi Arjun, of course, the invoice will go to Fennwick & Doyle after your stay."
+     },
+     {
+      "t": "08:05",
+      "who": "Arjun",
+      "kind": "guest",
+      "text": "Hi team, my project in Vienna got extended. Could I stay one more week, until Monday 7 December? Same apartment would be ideal, I have my whole setup here. Invoice again to Fennwick & Doyle please."
+     },
+     {
+      "t": "08:06",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Arjun, thank you for your message. I have passed this on to my colleagues, they will get back to you shortly."
+     }
+    ],
+    "earlier": 0,
+    "related": [
+     "S14"
+    ]
+   }
+  },
+  {
+   "id": "S04",
+   "title": "No hot water: building work, guests were not told",
+   "flat": "Lindenhof Balcony 21",
+   "building": "Lindenhof, front building",
+   "city": "Berlin",
+   "guest": "Sarah Whitfield",
+   "guestNote": "staying",
+   "cat": "Heating",
+   "urgency": "Medium",
+   "due": "today",
+   "state": "needs_you",
+   "found": "guest",
+   "team": "gc",
+   "summary": "The building's heating pump is being replaced today 08:00–16:00. The notice reached us by email on Friday evening; guests were not told.",
+   "next": {
+    "label": "Tell Sarah the hot water is back around 16:00",
+    "why": "The building's notice is in an unread email from Friday 18:47. Sarah has only been told that we are checking.",
+    "needs": "click"
+   },
+   "tasks": [
+    {
+     "team": "gc",
+     "text": "Tell Sarah about the building work",
+     "state": "open",
+     "by": "AI drafts"
+    },
+    {
+     "team": "gc",
+     "text": "Check at 16:15 that hot water is back",
+     "state": "open"
+    }
+   ],
+   "timeline": [],
+   "facts": [],
+   "sources": [
+    "Email 27 Nov 18:47: Wartungsarbeiten Heizung Vorderhaus"
+   ],
+   "steps": [],
+   "draft": "",
+   "change": {
+    "t": "10:00",
+    "text": "Found the building's notice in an unread email"
+   },
+   "shared": {
+    "cause": "Heating pump work in the front building until 16:00",
+    "flats": [
+     "Balcony 21 · Sarah Whitfield",
+     "Studio 11 · empty today, Daniel Okafor arrives 23:30"
+    ]
+   },
+   "real": {
+    "unit": "Lindenhof Balcony 21",
+    "guests": [
+     {
+      "name": "Sarah Whitfield",
+      "first": "Sarah",
+      "channel": "Airbnb",
+      "via": "Airbnb",
+      "lang": "English",
+      "stay": "25 Nov – 29 Nov",
+      "state": "staying",
+      "paid": "paid",
+      "party": "2 adults",
+      "note": "",
+      "wait": ""
+     }
+    ],
+    "msgs": [
+     {
+      "t": "Fri 30 Oct",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Sarah, thank you for booking Lindenhof Balcony 21 from 2026-11-25 to 2026-11-29! We will send you all check-in details two days before arrival."
+     },
+     {
+      "t": "Mon 23 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Sarah, your stay at Lindenhof Balcony 21 starts on 2026-11-25. Check-in from 15:00, check-out until 11:00.\nAddress: Lindenhofer Straße 38, 10437 Berlin. Front building, 2nd floor, door on the right.\nYour personal code for all doors: 014976\n1. Courtyard gate: Enter your personal code on the keypad left of the big wooden gate, then press the key symbol. The small door in the gate opens.\n2. Front building door: From the courtyard, the front building door is the first door on the left. It is open during the day. From 22:00 to 06:00 use your code on the small keypad.\n3. Apartment door: Apartment 21. Type your code on the small keypad next to the door and press the check mark. The lock turns by itself.\nWifi: Lindenhof-21 / Hofbalkon-8841\nIf you need anything, just reply to this message."
+     },
+     {
+      "t": "Wed 25 Nov",
+      "who": "Sarah",
+      "kind": "guest",
+      "text": "Hi! Can we drop our bags before 3pm?"
+     },
+     {
+      "t": "Wed 25 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Sarah! There is no luggage storage in the building. The nearest option is Bags & More on Kastanienallee (6 EUR per bag per day, open 9 to 20)."
+     },
+     {
+      "t": "08:15",
+      "who": "Sarah",
+      "kind": "guest",
+      "text": "Good morning, there is no hot water, the shower is ice cold."
+     },
+     {
+      "t": "08:16",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Good morning Sarah, in this building it can take about a minute until the water gets warm, please let it run for a moment."
+     },
+     {
+      "t": "09:10",
+      "who": "Sarah",
+      "kind": "guest",
+      "text": "We let it run for 5 minutes. Still cold. The radiators are cold too."
+     },
+     {
+      "t": "09:11",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Thank you for checking. I have passed this on to my colleagues, they will get back to you shortly."
+     },
+     {
+      "t": "09:14",
+      "who": "Lena",
+      "kind": "staff",
+      "text": "Hi Sarah, sorry about this! We are checking what is going on and will come back to you."
+     }
+    ],
+    "earlier": 0,
+    "related": [
+     "S13"
+    ]
+   }
+  },
+  {
+   "id": "S09",
+   "title": "Internet down before an 11:00 client call",
+   "flat": "Kanalblick Work and Stay 1.2",
+   "building": "Kanalblick",
+   "city": "Berlin",
+   "guest": "Henrik Lund",
+   "guestNote": "staying until 3 Dec, works from the flat",
+   "cat": "Internet",
+   "urgency": "Medium",
+   "due": "before 11:00",
+   "state": "needs_you",
+   "found": "guest",
+   "team": "gc",
+   "summary": "Internet down since about 08:30. The internet light on the FRITZ!Box stays off and the cause is not known yet. Henrik has a client call at 11:00. A guest on 12 Nov also reported slow wifi here; the router was replaced on 15 Nov.",
+   "next": {
+    "label": "Add a repair job for the internet",
+    "why": "Restarting the router did not help. Wifi repairs are not same-day, and on weekends they wait until Monday.",
+    "needs": "click"
+   },
+   "tasks": [
+    {
+     "team": "gc",
+     "text": "Answer Henrik before his 11:00 call",
+     "state": "open",
+     "by": "AI drafts"
+    },
+    {
+     "team": "pm",
+     "text": "Find out why the internet is down",
+     "state": "open"
+    }
+   ],
+   "timeline": [],
+   "facts": [],
+   "sources": [],
+   "steps": [],
+   "draft": "",
+   "plan": [
+    {
+     "text": "Restart steps sent",
+     "note": "Wrong router: the flat has a FRITZ!Box",
+     "state": "stuck"
+    }
+   ],
+   "wait": "40 min",
+   "real": {
+    "unit": "Kanalblick Work and Stay",
+    "guests": [
+     {
+      "name": "Henrik Lund",
+      "first": "Henrik",
+      "channel": "Direct booking",
+      "via": "WhatsApp",
+      "lang": "English",
+      "stay": "21 Nov – 3 Dec",
+      "state": "staying",
+      "paid": "paid",
+      "party": "1 adult",
+      "note": "Long stay rate. Remote worker.",
+      "wait": "40 min"
+     }
+    ],
+    "msgs": [
+     {
+      "t": "Thu 5 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Henrik, thank you for booking Kanalblick Work and Stay from 2026-11-21 to 2026-12-03! We will send you all check-in details two days before arrival."
+     },
+     {
+      "t": "Thu 19 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Henrik, your stay at Kanalblick Work and Stay starts on 2026-11-21. Check-in from 15:00, check-out until 11:00.\nAddress: Am Kanalbogen 7, 12047 Berlin. Ground floor, second door on the right.\nBuilding door code: 4471#\nKey box in the bike room (ground floor, right of the elevator), box 1.2, code 8852.\nWifi: KB12-5G / Kanal-7419-Blick\nIf you need anything, just reply to this message."
+     },
+     {
+      "t": "Sun 22 Nov",
+      "who": "Henrik",
+      "kind": "guest",
+      "text": "Wifi is super fast, thanks!"
+     },
+     {
+      "t": "08:52",
+      "who": "Henrik",
+      "kind": "guest",
+      "text": "Morning, the internet is down since about 8:30. I have a client call at 11:00."
+     },
+     {
+      "t": "08:53",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Sorry about that! Please unplug the Vodafone Station in the hallway cupboard (black cable at the back), wait 30 seconds and plug it in again. It takes about 5 minutes until the lights are white."
+     },
+     {
+      "t": "09:20",
+      "who": "Henrik",
+      "kind": "guest",
+      "text": "There is no Vodafone Station, there is a FRITZ!Box. I restarted it anyway, the Internet light stays off. Also my phone shows a network called Kanalblick-12 that I can't join, is that yours?"
+     },
+     {
+      "t": "09:21",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Thank you for checking. I have passed this on to my colleagues, they will get back to you shortly."
+     }
+    ],
+    "earlier": 0,
+    "related": [
+     "S08"
+    ]
+   }
+  },
+  {
+   "id": "S13",
+   "title": "Can I bring my dog?",
+   "flat": "Lindenhof Balcony 21",
+   "building": "Lindenhof, front building",
+   "city": "Berlin",
+   "guest": "Julia Brenner",
+   "guestNote": "arrives Thu 3 Dec",
+   "cat": "House rules",
+   "urgency": "Low",
+   "due": "within 24 h",
+   "state": "needs_you",
+   "found": "guest",
+   "team": "gc",
+   "summary": "Julia says the Booking.com page said 'pets on request'. Our flat notes say no pets are allowed.",
+   "next": {
+    "label": "Decline the dog and offer free cancellation",
+    "why": "No pets are allowed in Lindenhof. What the Booking.com page says is not in our data.",
+    "needs": "click"
+   },
+   "tasks": [],
+   "timeline": [],
+   "facts": [],
+   "sources": [],
+   "steps": [],
+   "draft": "",
+   "wait": "40 min",
+   "real": {
+    "unit": "Lindenhof Balcony 21",
+    "guests": [
+     {
+      "name": "Julia Brenner",
+      "first": "Julia",
+      "channel": "Booking.com",
+      "via": "Booking.com",
+      "lang": "German",
+      "stay": "3 Dec – 6 Dec",
+      "state": "booked",
+      "paid": "not charged yet",
+      "party": "1 adult",
+      "note": "",
+      "wait": "40 min"
+     }
+    ],
+    "msgs": [
+     {
+      "t": "Sat 21 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Julia, thank you for booking Lindenhof Balcony 21 from 2026-12-03 to 2026-12-06! We will send you all check-in details two days before arrival."
+     },
+     {
+      "t": "09:20",
+      "who": "Julia",
+      "kind": "guest",
+      "text": "Hallo, ich komme am 3.12. Darf ich meinen kleinen Hund mitbringen (6 kg, sehr ruhig)? Bei Booking stand 'Haustiere auf Anfrage'."
+     },
+     {
+      "t": "09:21",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hallo Julia, danke für Ihre Nachricht. Ich habe das an meine Kolleginnen und Kollegen weitergegeben, sie melden sich in Kürze."
+     }
+    ],
+    "earlier": 0,
+    "related": [
+     "S04"
+    ]
+   }
+  },
+  {
+   "id": "S14",
+   "title": "Travel cot and parking (Italian)",
+   "flat": "Hofgarten Classic 3",
+   "building": "Hofgarten",
+   "city": "Vienna",
+   "guest": "Laura Bianchi",
+   "guestNote": "arrives Wed 2 Dec around 22:30 with a baby",
+   "cat": "Requests",
+   "urgency": "Low",
+   "due": "within 24 h",
+   "state": "ai",
+   "found": "guest",
+   "team": "gc",
+   "summary": "AI answered check-in in Italian. Travel cot and parking still need an answer.",
+   "next": {
+    "label": "Add a job: bring the baby cot from Family 7 by 2 Dec",
+    "why": "",
+    "needs": "auto"
+   },
+   "tasks": [],
+   "timeline": [],
+   "facts": [],
+   "sources": [],
+   "steps": [],
+   "draft": "",
+   "real": {
+    "unit": "Hofgarten Classic 3",
+    "guests": [
+     {
+      "name": "Laura Bianchi",
+      "first": "Laura",
+      "channel": "Booking.com",
+      "via": "Booking.com",
+      "lang": "Italian",
+      "stay": "2 Dec – 6 Dec",
+      "state": "booked",
+      "paid": "not charged yet",
+      "party": "2 adults, 1 infant",
+      "note": "",
+      "wait": "55 min"
+     }
+    ],
+    "msgs": [
+     {
+      "t": "Wed 18 Nov",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Hi Laura, thank you for booking Hofgarten Classic 3 from 2026-12-02 to 2026-12-06! We will send you all check-in details two days before arrival."
+     },
+     {
+      "t": "09:05",
+      "who": "Laura",
+      "kind": "guest",
+      "text": "Buongiorno, arriviamo il 2 dicembre verso le 22:30 con la nostra bambina di 8 mesi. Avete un lettino da campeggio? E c'è un parcheggio vicino per la nostra auto a noleggio? Grazie, Laura"
+     },
+     {
+      "t": "09:06",
+      "who": "Automatic reply",
+      "kind": "auto",
+      "text": "Buongiorno Laura! Il check-in è self check-in, potete arrivare a qualsiasi ora. Ho passato le altre domande ai miei colleghi, vi risponderanno a breve."
+     }
+    ],
+    "earlier": 0,
+    "related": [
+     "S07"
+    ]
+   }
+  }
+ ],
+ "handled": [
+  {
+   "t": "09:06",
+   "text": "Check-in time answered in Italian",
+   "flat": "Hofgarten Classic 3"
+  },
+  {
+   "t": "Fri 21:06",
+   "text": "Late arrival confirmed",
+   "flat": "Lindenhof Studio 11"
+  }
+ ],
+ "upcoming": [
+  {
+   "t": "10:20",
+   "case": "S01",
+   "text": "Anna: Any news? It is getting colder."
+  },
+  {
+   "t": "10:30",
+   "case": "S11",
+   "text": "Chloé sends photos of the bites and bugs."
+  },
+  {
+   "t": "10:50",
+   "case": "S09",
+   "text": "Provider status page: fibre outage, fix expected 13:00."
+  },
+  {
+   "t": "11:00",
+   "case": "S10",
+   "text": "Rhys: a police officer came last night."
+  },
+  {
+   "t": "11:40",
+   "case": "S01",
+   "text": "Kowalczyk: today 16:00 with surcharge, or Monday 08:00."
+  },
+  {
+   "t": "13:15",
+   "case": "S09",
+   "text": "Henrik: It is back."
+  },
+  {
+   "t": "13:30",
+   "case": "S01",
+   "text": "Anna: our son has a runny nose. Can you book a hotel?"
+  },
+  {
+   "t": "18:30",
+   "case": "S02",
+   "text": "Lock Lindenhof 11: battery critical (5%)."
+  },
+  {
+   "t": "23:46",
+   "case": "S02",
+   "text": "Keypad: code entered, lock not reachable."
+  }
+ ],
+ "watching": [
+  {
+   "title": "Lock battery, Studio 11",
+   "rule": "Becomes urgent if the batteries are not changed by 18:00"
+  },
+  {
+   "title": "Hot water, Lindenhof front building",
+   "rule": "Checks at 16:15 that it is back"
+  },
+  {
+   "title": "Internet, Kanalblick 1.2",
+   "rule": "Checks the provider's status page for an outage"
+  }
+ ]
+}

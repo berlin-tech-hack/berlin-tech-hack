@@ -1,0 +1,120 @@
+import { useState, type ReactNode } from "react"
+
+import { byUrgency, type Case, type CaseId, type TeamKey } from "@/domain/case"
+import type { ClockMinutes } from "@/domain/clock"
+import type { Decision } from "@/domain/decision"
+import { LANE_NAMES, LANES, laneFor, waitingOn, type Lane } from "@/domain/lane"
+import type { Seat } from "@/domain/seat"
+import type { Handled, Watch } from "@/domain/snapshot"
+
+import { CaseCard } from "./case-card"
+
+function Column(props: { readonly name: string; readonly count: number; readonly children: ReactNode }) {
+  return (
+    <section className="w-64 shrink-0 rounded-card bg-tray p-2">
+      <h2 className="mb-2 flex items-baseline gap-2 px-1.5 pt-1 text-sm font-medium tracking-normal">
+        {props.name}
+        <span className="text-xs font-normal text-muted-foreground">{props.count}</span>
+      </h2>
+      <div className="flex flex-col gap-2">{props.children}</div>
+    </section>
+  )
+}
+
+function Watching({ watching }: { readonly watching: ReadonlyArray<Watch> }) {
+  const [open, setOpen] = useState(false)
+  if (watching.length === 0) return null
+  return (
+    <div className="px-1.5 pt-1 text-xs">
+      <button className="text-muted-foreground hover:text-foreground" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Watching {watching.length} things
+      </button>
+      {open && (
+        <div className="mt-2 -mx-1.5 flex flex-col gap-2">
+          {watching.map((w) => (
+            <div key={w.title} className="rounded-card border border-dashed border-foreground/30 p-3">
+              <div className="text-sm">{w.title}</div>
+              <div className="mt-1 text-muted-foreground">{w.rule}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function line(c: Case, lane: Lane, seat: Seat, teams: Record<TeamKey, string>, decision: Decision | null): string {
+  if (decision && c.next._tag === "Decision" && c.next.aftermath) return c.next.aftermath.status
+  if (lane === "waiting") return waitingOn(c, seat, teams) ?? LANE_NAMES.waiting
+  return c.next._tag === "Decision" ? c.next.main.label : c.next.label
+}
+
+/**
+ * The board: every open case in the column that says whose move it is, seen from the signed-in desk.
+ *
+ * @param props.cases - All open cases.
+ * @param props.seat - Who is signed in.
+ * @param props.teams - The teams' full names.
+ * @param props.now - The current time on the snapshot day.
+ * @param props.day - The date and time to show beside the heading.
+ * @param props.decisions - Decisions already taken, by case id.
+ * @param props.handled - What the AI finished today without a person.
+ * @param props.watching - What the AI is keeping an eye on.
+ * @param props.landed - The case the latest event belongs to, so its card can glow once.
+ * @param props.onOpen - Called with a case id when a card is clicked.
+ */
+export function Board(props: {
+  readonly cases: ReadonlyArray<Case>
+  readonly seat: Seat
+  readonly teams: Record<TeamKey, string>
+  readonly now: ClockMinutes
+  readonly day: string
+  readonly decisions: Readonly<Record<string, Decision>>
+  readonly handled: ReadonlyArray<Handled>
+  readonly watching: ReadonlyArray<Watch>
+  readonly landed: { readonly caseId: CaseId; readonly step: number } | null
+  readonly onOpen: (id: CaseId) => void
+}) {
+  const decisionOf = (c: Case) => props.decisions[c.id] ?? null
+  return (
+    <div className="flex min-h-full flex-col">
+      <header className="mb-5 flex items-baseline gap-3">
+        <h1 className="text-2xl">Cases</h1>
+        <span className="font-mono text-xs text-muted-foreground uppercase">{props.day}</span>
+      </header>
+      <div className="flex items-start gap-4 overflow-x-auto pb-2">
+        {LANES.map((lane) => {
+          const inLane = byUrgency(props.cases.filter((c) => laneFor(c, props.seat, decisionOf(c)) === lane))
+          return (
+            <Column key={lane} name={LANE_NAMES[lane]} count={inLane.length}>
+              {inLane.map((c) => (
+                <CaseCard
+                  // A new key on each event restarts the glow when the same case gets news twice in a row.
+                  key={props.landed?.caseId === c.id ? `${c.id}@${props.landed.step}` : c.id}
+                  c={c}
+                  now={props.now}
+                  line={line(c, lane, props.seat, props.teams, decisionOf(c))}
+                  landedAt={props.landed?.caseId === c.id ? props.landed.step : null}
+                  onOpen={() => props.onOpen(c.id)}
+                />
+              ))}
+              {lane === "ai" && <Watching watching={props.watching} />}
+            </Column>
+          )
+        })}
+        <Column name={LANE_NAMES.done} count={props.handled.length}>
+          <ul className="space-y-3 px-1.5 pb-1.5 text-xs text-muted-foreground">
+            {props.handled.map((h) => (
+              <li key={h.at + h.text}>
+                <div className="text-foreground">{h.text}</div>
+                <div className="mt-0.5">
+                  {h.flat} · {h.at}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Column>
+      </div>
+    </div>
+  )
+}
