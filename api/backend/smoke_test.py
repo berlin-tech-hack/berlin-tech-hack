@@ -27,16 +27,25 @@ async def main():
             await session.initialize()
             names={t.name for t in (await session.list_tools()).tools}
             assert {
-                'verify_guest','get_reservation','get_apartment','search_knowledge',
+                'verify_guest','get_reservation','get_apartment','get_wifi_credentials',
+                'get_guest_access_instructions','get_lock_status','get_backup_key','search_knowledge',
                 'start_support_case','record_case_step','resolve_case','escalate_case',
                 'queue_guest_update','get_case_status',
             }<=names,names
             assert not unpack(await session.call_tool('get_apartment',{}))['ok']
+            assert not unpack(await session.call_tool('get_wifi_credentials',{}))['ok']
             assert not unpack(await session.call_tool('verify_guest',{'booking_reference':ref,'last_name':'not-the-guest'}))['ok']
             assert unpack(await session.call_tool('verify_guest',{'booking_reference':ref,'last_name':surname}))['ok']
             for name,args in [('get_reservation',{}),('get_apartment',{}),('search_knowledge',{'query':'wifi router heating'})]:
                 result=unpack(await session.call_tool(name,args)); assert result['ok'],result
                 print(name,json.dumps(result,ensure_ascii=False))
+            wifi=unpack(await session.call_tool('get_wifi_credentials',{}))
+            assert wifi['ok'] and wifi['network'] and wifi['password']
+            access=unpack(await session.call_tool('get_guest_access_instructions',{}))
+            assert access['ok'],access
+            locks=unpack(await session.call_tool('get_lock_status',{}))
+            assert locks['ok'] and locks['is_live'] is False,locks
+            print('verified guest-scoped credentials and lock snapshot (values redacted)')
     # A separate call must not inherit the verified reservation.
     headers['X-Arbio-Call-Id']=uuid.uuid4().hex
     async with streamablehttp_client(url,headers=headers) as (read,write,_):

@@ -1,14 +1,25 @@
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'backend'))
 from case_store import CaseStore
+from access_data import reservation_entry_guides
 from operations import Operations
 
 class FakeRepository:
     r={'resourceId':'rsv-1','externalId':'123','channelReservationId':'ABC','unitResourceId':'unt-1','isCurrent':True,'lifecycleState':'checked_in','arrivalDate':'2026-11-27','departureDate':'2026-11-30','listingName':'Test studio','guest':{'firstName':'A','lastName':'Müller','phone':'private','email':'guest@example.test'}}
-    u={'resourceId':'unt-1','pmsId':'1.2.3.4','parent':'1.2.3','profile':{'name':'Test studio','wifiDetails':{'ssid':'demo-net','password':'secret','routerLocation':'TV shelf'}}}
+    u={
+        'resourceId':'unt-1','pmsId':'1.2.3.4','parent':'1.2.3',
+        'profile':{'name':'Test studio','wifiDetails':{'ssid':'demo-net','password':'secret','routerLocation':'TV shelf'}},
+        'accessInfo':{'checkInSteps':[
+            {'order':3,'name':'Apartment door','accessMethods':[{'type':'pin_code','instructions':'Enter the personal code.'}],
+             'lock':{'classification':'primary','smartLockResourceId':'lock-1'}},
+            {'order':4,'name':'Backup key','accessMethods':[{'type':'key_box','instructions':'Use the reviewed backup box.'}],
+             'lock':{'classification':'backup'}},
+        ]},
+    }
     p={'1.2.3':{'resourceId':'bld-1','parent':'1.2','layer':'building'},'1.2':{'resourceId':'prp-1','parent':'1','layer':'property'},'1':{'resourceId':'cty-1','layer':'city','city':'Berlin'}}
     def find_booking(self,ref): return [self.r] if ref in ('123','ABC','rsv-1') else []
     def booking(self,rid): return self.r if rid=='rsv-1' else None
@@ -18,6 +29,18 @@ class FakeRepository:
         def article(id,scope,mode='include',revision=1):
             return {'resourceId':id,'status':'published','aiEligible':True,'latestRevision':{'revision':revision,'title':'wifi heating','bodyMarkdown':'SECRET RAW'},'links':[{'resourceId':scope,'linkMode':mode}]}
         return [article('kne-354d3eb61abf','prp-1'),article('kne-4ce8284acf81','unt-other'),article('kne-940f5a5a1162','cty-1',revision=99),article('kne-c8bca49063ac','prp-1','exclude')]
+    def access_codes(self,reservation_id):
+        return [{'resourceId':'code-1','reservationResourceId':reservation_id,'smartLockResourceId':'lock-1','code':'246810',
+                 'validFrom':'2026-11-27T15:00:00+01:00','validUntil':'2026-11-30T11:00:00+01:00','status':'active'}]
+    def entry_guide(self,reservation_id):
+        return {'reservationResourceId':reservation_id,'lines':['Address: Demo Street 1','Your personal code for all doors: 246810','1. Enter the building.']}
+    def lock_devices(self,device_ids):
+        return [{'resourceId':'lock-1','name':'Test studio lock','deviceKind':'lock','status':'online','batteryLevel':42,
+                 'lockState':'locked','lastSeenAt':'2026-11-28T09:58:00+01:00'}] if 'lock-1' in device_ids else []
+    def backup_access(self,unit_id):
+        if unit_id!='unt-1': return None
+        return {'article_id':'kne-backup','revision':1,'code':'1357','location':'Bike room key box.',
+                'instructions':'Use only after the keypad fails.'}
 
 class Tests(unittest.TestCase):
     def setUp(self): self.ops=Operations(FakeRepository(),'2026-11-28T10:00:00+01:00')
@@ -32,6 +55,18 @@ class Tests(unittest.TestCase):
         data=self.ops.apartment('one'); self.assertEqual(data['wifi']['ssid'],'demo-net'); self.assertEqual(data['city'],'Berlin')
         self.assertNotIn('secret',str(data)); self.assertNotIn('private',str(self.ops.reservation('one')))
         hits=self.ops.search('one','wifi heating')['matches']; self.assertEqual([x['article_id'] for x in hits],['kne-354d3eb61abf']); self.assertNotIn('SECRET RAW',str(hits))
+    def test_credentials_and_lock_snapshot_require_verification(self):
+        self.assertEqual(self.ops.wifi_credentials('one').get('code'),'verification_required')
+        self.assertEqual(self.ops.guest_access_instructions('one').get('code'),'verification_required')
+        self.assertEqual(self.ops.lock_status('one').get('code'),'verification_required')
+        self.assertTrue(self.ops.verify('one','ABC','Müller')['ok'])
+        wifi=self.ops.wifi_credentials('one')
+        self.assertEqual(wifi['network'],'demo-net'); self.assertEqual(wifi['password'],'secret')
+        access=self.ops.guest_access_instructions('one')
+        self.assertEqual(access['credentials'][0]['code'],'246810')
+        self.assertFalse(any('personal code' in line for line in access['guide']))
+        status=self.ops.lock_status('one')
+        self.assertFalse(status['is_live']); self.assertEqual(status['devices'][0]['batteryLevel'],42)
     def test_attempt_limit(self):
         for _ in range(5): self.assertFalse(self.ops.verify('one','123','wrong')['ok'])
         self.assertFalse(self.ops.verify('one','123','Müller')['ok'])
@@ -43,6 +78,14 @@ class Tests(unittest.TestCase):
         self.assertTrue(self.ops.verify('one','123','Müller')['ok'])
     def test_snapshot_date(self):
         ops=Operations(FakeRepository(),'2026-12-01'); self.assertFalse(ops.verify('one','123','Müller')['ok'])
+    def test_entry_guide_extraction_keeps_access_and_omits_wifi(self):
+        guides=reservation_entry_guides([{
+            'reservationResourceId':'rsv-1',
+            'messages':[{'id':'msg-1','createdAt':'2026-11-27T10:00:00+01:00','status':'sent','isIncoming':False,
+                         'body':'Hello\nAddress: Demo Street 1\nKey box in lobby, code 1357.\nWifi: demo-net / secret\nInternal note: private'}],
+        }])
+        self.assertEqual(guides[0]['lines'],['Address: Demo Street 1','Key box in lobby, code 1357.'])
+        self.assertNotIn('secret',str(guides))
 
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
@@ -68,7 +111,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(started['next_step']['id'],'confirm_scope')
         case_id=started['case']['id']
         premature=self.ops.resolve_support_case('call-one',case_id,'Guest says it might be fixed.')
-        self.assertEqual(premature.get('code'),'successful_retest_required')
+        self.assertEqual(premature.get('code'),'successful_outcome_required')
         self.progress_to_retest(case_id)
         final=self.ops.record_case_step('call-one',case_id,'retest_connection','resolved','webpage loaded')
         self.assertTrue(final['ok']); self.assertIsNone(final['next_step'])
@@ -78,6 +121,80 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(repeated['ok']); self.assertFalse(repeated['changed'])
         status=self.ops.case_status('call-one',case_id)
         self.assertIsNone(status['ticket']); self.assertEqual(status['guest_updates'],[])
+        resolved_day=datetime.fromisoformat(self.store.get_case(case_id)['resolved_at']).date().isoformat()
+        handled=self.ops.handled_today(resolved_day)
+        self.assertTrue(any(item['id']==case_id and item['flat']=='Test studio' for item in handled['items']))
+
+    def test_staff_board_shows_open_then_escalated_case_with_history(self):
+        case_id=self.ops.start_case('call-one','wifi')['case']['id']
+        live=self.ops.staff_cases()['cases']
+        self.assertEqual([(c['id'],c['status'],c['holder'],c['due']) for c in live],[(case_id,'open','ai','live call')])
+        self.assertIsNone(live[0]['ticket']); self.assertIsNone(live[0]['owner'])
+        self.progress_to_retest(case_id)
+        self.ops.record_case_step('call-one',case_id,'retest_connection','unresolved','still offline')
+        self.ops.escalate_support_case('call-one',case_id,'Wi-Fi is still offline after the router restart.')
+        board=self.ops.staff_case(case_id)['case']
+        self.assertEqual((board['status'],board['holder'],board['urgency'],board['city']),('escalated','person','Medium','Berlin'))
+        self.assertEqual(board['owner'],{'team':'maintenance','label':'Maintenance'})
+        self.assertEqual(board['ticket']['status'],'open')
+        self.assertEqual([step['outcome'] for step in board['troubleshooting']],['all devices','correct ssid','completed','unresolved'])
+        self.assertIn('retest_connection = unresolved → escalate',board['rule'])
+        self.assertIn('A',board['suggested_reply'])
+        # The staff view must never carry credentials or guest contact details.
+        for secret in ('secret','private','guest@example.test','246810'):
+            self.assertNotIn(secret,str(board))
+        self.assertEqual(self.ops.staff_case('case_missing').get('code'),'case_not_found')
+
+    def test_staff_takes_then_resolves_a_ticket(self):
+        case_id=self.ops.start_case('call-one','wifi')['case']['id']
+        self.progress_to_retest(case_id)
+        self.ops.record_case_step('call-one',case_id,'retest_connection','unresolved','')
+        self.ops.escalate_support_case('call-one',case_id,'Wi-Fi is still offline after the router restart.')
+        taken=self.ops.advance_staff_case(case_id,'Jonas Albrecht')['case']
+        self.assertEqual((taken['ticket']['status'],taken['action_label'],taken['owner']['label']),('in_progress','Mark resolved','Maintenance · Jonas Albrecht'))
+        done=self.ops.advance_staff_case(case_id,'Jonas Albrecht')['case']
+        self.assertEqual((done['status'],done['ticket']['status']),('resolved','resolved'))
+        self.assertEqual(self.ops.staff_cases()['cases'],[])
+        day=datetime.fromisoformat(self.store.get_case(case_id)['resolved_at']).date().isoformat()
+        self.assertIn('ticket resolved by the team',self.ops.handled_today(day)['items'][0]['text'])
+
+    def test_staff_board_flags_a_call_that_ended_without_an_outcome(self):
+        from datetime import timedelta, timezone
+        from zoneinfo import ZoneInfo
+        from staff_view import board_case
+        from playbooks import playbook
+        case_id=self.ops.start_case('call-one','wifi')['case']['id']
+        detail=self.store.detail(case_id)
+        later=datetime.now(timezone.utc)+timedelta(minutes=30)
+        board=board_case(detail,FakeRepository.r,'Test studio','Berlin',playbook('wifi'),ZoneInfo('Europe/Berlin'),now=later)
+        self.assertEqual((board['status'],board['holder'],board['owner']['team']),('call_dropped','person','guest_communication'))
+
+    def test_resolved_case_leaves_the_staff_board(self):
+        case_id=self.ops.start_case('call-one','wifi')['case']['id']
+        self.progress_to_retest(case_id)
+        self.ops.record_case_step('call-one',case_id,'retest_connection','resolved','webpage loaded')
+        self.ops.resolve_support_case('call-one',case_id,'Connection worked after restarting the router.')
+        self.assertEqual(self.ops.staff_cases()['cases'],[])
+
+    def test_sensitive_reads_are_audited_and_backup_is_playbook_gated(self):
+        self.ops.wifi_credentials('call-one')
+        self.ops.guest_access_instructions('call-one')
+        self.ops.lock_status('call-one')
+        case_id=self.ops.start_case('call-one','access')['case']['id']
+        early=self.ops.backup_key('call-one',case_id)
+        self.assertEqual(early.get('code'),'backup_not_authorized')
+        steps=(
+            ('access_safety_check','safe'),
+            ('access_identify_problem','keypad_unresponsive'),
+            ('access_safe_retry','lock_unresponsive'),
+            ('access_retest','unresolved'),
+        )
+        for step,outcome in steps:
+            self.assertTrue(self.ops.record_case_step('call-one',case_id,step,outcome,'caller confirmed')['ok'])
+        backup=self.ops.backup_key('call-one',case_id)
+        self.assertTrue(backup['available']); self.assertEqual(backup['code'],'1357')
+        actions=[event['action'] for event in self.store.security_events('rsv-1')]
+        self.assertEqual(actions,['wifi_credentials_released','primary_access_released','lock_status_read','backup_access_requested'])
 
     def test_escalation_and_consent_gated_outbox_are_idempotent(self):
         case_id=self.ops.start_case('call-one','internet')['case']['id']
@@ -117,5 +234,75 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(first['ok']); self.assertTrue(replay['ok']); self.assertTrue(replay['replayed'])
         conflict=self.ops.record_case_step('call-one',case_id,'confirm_scope','all_devices','different')
         self.assertEqual(conflict.get('code'),'step_out_of_order')
+
+    def test_all_remaining_playbooks_route_unresolved_cases(self):
+        paths=(
+            ('heating',(
+                ('heating_safety_check','no_hazard'),
+                ('heating_confirm_scope','both'),
+                ('heating_check_controls','controls_already_on'),
+                ('heating_retest','unresolved'),
+            ),'maintenance','high'),
+            ('access',(
+                ('access_safety_check','safe'),
+                ('access_identify_problem','locked_outside'),
+                ('access_safe_retry','retry_completed'),
+                ('access_retest','unresolved'),
+                ('access_backup','backup_unavailable'),
+            ),'local_operations','urgent'),
+            ('cleaning',(
+                ('cleaning_identify_problem','bathroom_or_kitchen'),
+                ('cleaning_assess_impact','minor_but_usable'),
+                ('cleaning_choose_resolution','needs_reclean'),
+            ),'cleaning','normal'),
+            ('broken_item',(
+                ('item_classify','bedding_or_amenity'),
+                ('item_safety_check','safe_and_intact'),
+                ('item_safe_retry','not_applicable'),
+            ),'cleaning','normal'),
+            ('noise',(
+                ('noise_safety_check','no_immediate_danger'),
+                ('noise_identify_source','another_apartment'),
+                ('noise_current_status','ongoing'),
+            ),'local_operations','high'),
+        )
+        for issue,steps,team,priority in paths:
+            with self.subTest(issue=issue):
+                started=self.ops.start_case('call-one',issue)
+                self.assertTrue(started['ok'],started)
+                case_id=started['case']['id']
+                for step,outcome in steps:
+                    result=self.ops.record_case_step('call-one',case_id,step,outcome,'caller confirmed')
+                    self.assertTrue(result['ok'],result)
+                self.assertIsNone(result['next_step'])
+                escalated=self.ops.escalate_support_case('call-one',case_id,f'{issue} remains unresolved after reviewed steps.')
+                self.assertTrue(escalated['ok'],escalated)
+                self.assertEqual(escalated['ticket']['team'],team)
+                self.assertEqual(escalated['ticket']['priority'],priority)
+
+    def test_hazard_stops_troubleshooting_and_creates_urgent_ticket(self):
+        started=self.ops.start_case('call-one','hot water')
+        case_id=started['case']['id']
+        hazard=self.ops.record_case_step('call-one',case_id,'heating_safety_check','gas_or_co_alarm','guest reports gas smell')
+        self.assertTrue(hazard['ok']); self.assertIsNone(hazard['next_step'])
+        self.assertIn('emergency services',hazard['guest_instruction'])
+        self.assertIn('immediately',hazard['recommended_action'])
+        ticket=self.ops.escalate_support_case('call-one',case_id,'Guest reports a gas smell and was told to leave safely.')
+        self.assertEqual(ticket['ticket']['team'],'maintenance')
+        self.assertEqual(ticket['ticket']['priority'],'urgent')
+
+    def test_non_wifi_case_can_resolve_without_ticket(self):
+        case_id=self.ops.start_case('call-one','noise complaint')['case']['id']
+        steps=(
+            ('noise_safety_check','no_immediate_danger'),
+            ('noise_identify_source','street'),
+            ('noise_current_status','resolved'),
+        )
+        for step,outcome in steps:
+            result=self.ops.record_case_step('call-one',case_id,step,outcome,'caller confirmed')
+            self.assertTrue(result['ok'],result)
+        resolved=self.ops.resolve_support_case('call-one',case_id,'The noise stopped during the call.')
+        self.assertTrue(resolved['ok']); self.assertEqual(resolved['case']['status'],'resolved')
+        self.assertIsNone(self.ops.case_status('call-one',case_id)['ticket'])
 
 if __name__=='__main__': unittest.main()

@@ -84,6 +84,16 @@ class CaseStore:
                     updated_at TEXT NOT NULL,
                     UNIQUE(case_id, update_type)
                 );
+                CREATE TABLE IF NOT EXISTS security_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    call_id TEXT NOT NULL,
+                    reservation_id TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    resource_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS security_events_by_reservation
+                    ON security_events(reservation_id, created_at);
             ''')
 
     @staticmethod
@@ -116,6 +126,38 @@ class CaseStore:
     def get_case(self, case_id):
         with self._connect() as connection:
             return self._row(connection.execute('SELECT * FROM cases WHERE id=?', (case_id,)).fetchone())
+
+    def audit_access(self, call_id, reservation_id, action, resource_id):
+        """Record that sensitive guest data was requested, never the value returned."""
+        with self._connect() as connection:
+            connection.execute(
+                'INSERT INTO security_events(call_id,reservation_id,action,resource_id,created_at) VALUES (?,?,?,?,?)',
+                (call_id, reservation_id, action, resource_id, now()),
+            )
+
+    def security_events(self, reservation_id):
+        with self._connect() as connection:
+            return [self._row(row) for row in connection.execute(
+                'SELECT * FROM security_events WHERE reservation_id=? ORDER BY id',
+                (reservation_id,),
+            )]
+
+    def resolved_between(self, start, end, limit=100):
+        with self._connect() as connection:
+            return [self._row(row) for row in connection.execute(
+                '''SELECT * FROM cases
+                   WHERE status='resolved' AND resolved_at>=? AND resolved_at<?
+                   ORDER BY resolved_at DESC LIMIT ?''',
+                (start, end, int(limit)),
+            )]
+
+    def active_cases(self, limit=100):
+        """Cases still on somebody's desk: an open call or an escalated ticket."""
+        with self._connect() as connection:
+            return [self._row(row) for row in connection.execute(
+                "SELECT * FROM cases WHERE status IN ('open','escalated') ORDER BY updated_at DESC LIMIT ?",
+                (int(limit),),
+            )]
 
     def record_step(self, case_id, expected_index, next_index, step_id, outcome, notes):
         timestamp = now()
@@ -194,6 +236,26 @@ class CaseStore:
             )
             ticket = connection.execute('SELECT * FROM tickets WHERE id=?', (ticket_id,)).fetchone()
             return self._row(ticket), True
+
+    def advance_ticket(self, case_id, by):
+        """Move a ticket one step forward: open → in_progress → resolved. Resolving closes the case."""
+        timestamp = now()
+        with self._connect() as connection:
+            ticket = connection.execute('SELECT * FROM tickets WHERE case_id=?', (case_id,)).fetchone()
+            if not ticket:
+                raise CaseStoreError('ticket_required', 'This case has no ticket.')
+            status = {'open': 'in_progress', 'in_progress': 'resolved'}.get(ticket['status'])
+            if status:
+                connection.execute('UPDATE tickets SET status=?,updated_at=? WHERE id=?', (status, timestamp, ticket['id']))
+                if status == 'resolved':
+                    connection.execute("UPDATE cases SET status='resolved',resolved_at=?,updated_at=? WHERE id=?", (timestamp, timestamp, case_id))
+                else:
+                    connection.execute('UPDATE cases SET updated_at=? WHERE id=?', (timestamp, case_id))
+                connection.execute(
+                    'INSERT INTO case_events(case_id,event_type,step_id,payload,created_at) VALUES (?,?,?,?,?)',
+                    (case_id, 'ticket_' + status, None, json.dumps({'by': by}, ensure_ascii=False), timestamp),
+                )
+            return self._row(connection.execute('SELECT * FROM tickets WHERE id=?', (ticket['id'],)).fetchone())
 
     def queue_update(self, case_id, update_type, recipient, subject, body):
         timestamp = now()
