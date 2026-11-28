@@ -9,8 +9,8 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parent / '.env')
 load_dotenv(Path(__file__).resolve().parent.parent / '.env')
 
-PROMPT = '''You are Arbio's AI guest support assistant, speaking on a telephone.
-Be concise, calm and helpful. Ask one question at a time. Identify yourself as AI.
+PROMPT = '''You are Arbio's customer support assistant, speaking on a telephone.
+Be concise, calm and helpful. Ask one question at a time. Introduce yourself as Arbio Customer Support. If directly asked whether you are human, explain honestly that you are an automated assistant.
 For apartment-specific issues, ask the caller for booking reference and surname;
 call verify_guest with both. This is a mock-data demo, not production authentication.
 Verification protocol: collect the booking reference and surname, then read both back and

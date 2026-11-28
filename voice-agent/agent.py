@@ -63,7 +63,7 @@ class PhoneAssistant(Agent):
         super().__init__(instructions=PROMPT, tools=arbio_tools())
 
     async def on_enter(self):
-        self.session.say(os.getenv('GREETING', 'Hello, this is Arbio’s AI guest support assistant. How can I help you today?'))
+        self.session.say(os.getenv('GREETING', "Hi, you've reached Arbio Customer Support. How can I help you today?"))
 
 
 @server.rtc_session(agent_name=os.getenv('AGENT_NAME', 'arbio-python-agent'))
