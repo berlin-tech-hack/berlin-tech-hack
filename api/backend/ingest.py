@@ -3,7 +3,7 @@ import argparse
 import json
 from datetime import datetime
 from urllib.request import urlopen
-from config import DATA, db, required
+from api.backend.config import DATA, db, required
 
 FILES = ('properties.json','units.json','reservations.json','conversations.json','knowledge.json',
          'people.json','smart_locks.json','cleaning_and_repairs.json','emails.json','situations.json','_meta.json')

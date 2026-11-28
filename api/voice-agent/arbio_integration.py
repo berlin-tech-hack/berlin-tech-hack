@@ -5,7 +5,7 @@ from pathlib import Path
 from livekit.agents import mcp, inference
 from dotenv import load_dotenv
 
-# Prefer settings in existing voice-agent/.env; root .env only fills missing keys.
+# Prefer api/voice-agent/.env; shared api/.env only fills missing keys.
 load_dotenv(Path(__file__).resolve().parent / '.env')
 load_dotenv(Path(__file__).resolve().parent.parent / '.env')
 

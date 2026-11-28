@@ -5,7 +5,7 @@ import uuid
 from datetime import date
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
-from config import DATA, required
+from api.backend.config import DATA, required
 import os
 
 def unpack(result):

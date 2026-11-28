@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")"
+ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
+APP_DIR="$ROOT_DIR/api"
+cd "$APP_DIR"
 PYTHON=${PYTHON:-python3}
 command -v docker >/dev/null || { echo 'Install/start Docker Desktop first.'; exit 1; }
 docker info >/dev/null 2>&1 || { echo 'Start Docker Desktop first.'; exit 1; }
 
-# The root .env may already contain voice-agent credentials. Fill in only the
+# api/.env may already contain shared credentials. Fill in only the
 # backend settings that are absent or empty, without replacing existing values.
 (umask 077; "$PYTHON" - <<'PY'
 import os

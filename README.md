@@ -12,15 +12,15 @@ Requirements: Docker Desktop with Compose v2 running, Python 3.10+ (3.12 recomme
 bash setup.sh
 ```
 
-This generates local database passwords and an MCP token in root `.env`, starts ClickHouse 25.8, installs backend dependencies and downloads the official dataset from `https://github.com/Namainchick/arbio-bbh-2026/tree/main/data`. It imports the four core files as query tables (indexed identifiers + original JSON) and archives all eleven JSON files, including scenario definitions, in a separate `source_snapshot` table. MCP never queries that archive. The dataset is not bundled because the development container cannot download GitHub files. If GitHub access fails, clone the repo on your machine, copy its `data/` directory into this folder, and run setup again. The snapshot time is read from `_meta.json` (2026-11-28 10:00 CET in the inspected source). No future scenario event is replayed.
+This generates local database passwords and an MCP token in `api/.env`, starts ClickHouse 25.8 and installs backend dependencies. It reuses the snapshot under `api/data/` when present; otherwise it downloads the official dataset from `https://github.com/Namainchick/arbio-bbh-2026/tree/main/data`. It imports the four core files as query tables (indexed identifiers + original JSON) and archives all eleven JSON files, including scenario definitions, in a separate `source_snapshot` table. MCP never queries that archive. If GitHub access fails, clone the upstream repo and copy its `data/` directory to `api/data/`. The snapshot time is read from `_meta.json` (2026-11-28 10:00 CET in the inspected source). No future scenario event is replayed.
 
 Expected upstream core counts at the time of writing: 95 reservations, 10 units, 11 city/property/building records, 18 knowledge entries. The script prints actual counts. To inspect your local database:
 
 ```bash
-docker compose exec clickhouse clickhouse-client --user arbio --password
+docker compose -f api/compose.yaml exec clickhouse clickhouse-client --user arbio --password
 ```
 
-Enter `CH_PASSWORD` from root `.env` when prompted, then:
+Enter `CH_PASSWORD` from `api/.env` when prompted, then:
 
 ```sql
 USE arbio;
@@ -31,7 +31,7 @@ SELECT count() FROM properties;
 SELECT count() FROM knowledge;
 ```
 
-Re-import with MCP stopped: `backend/.venv/bin/python backend/ingest.py` (or add `--download` to refresh). Each table is exchanged separately; do not re-import while handling calls. The Compose volume survives restart. Avoid `docker compose down -v` unless you intend to delete the database. Do not edit generated secrets without updating your database configuration.
+Re-import with MCP stopped: `api/backend/.venv/bin/python api/backend/ingest.py` (or add `--download` to refresh). Each table is exchanged separately; do not re-import while handling calls. The Compose volume survives restart. Avoid `docker compose -f api/compose.yaml down -v` unless you intend to delete the database. Do not edit generated secrets without updating your database configuration.
 
 ### 2 — Start the Arbio MCP server
 
@@ -57,7 +57,7 @@ The MCP API bearer token and random call ID are set by the client, not the LLM. 
 Terminal 2, from project root, while MCP is running:
 
 ```bash
-backend/.venv/bin/python backend/smoke_test.py
+api/backend/.venv/bin/python api/backend/smoke_test.py
 ```
 
 This tests real database queries and MCP discovery, failure before verification, incorrect surname, successful verification, scoped retrieval, and isolation across two independent call IDs. It prints a fictional booking reference and surname selected from an active snapshot reservation. Use those exact details during your phone demo. It does not call Gemini, LiveKit, or Gradium.
@@ -68,18 +68,18 @@ This tests real database queries and MCP discovery, failure before verification,
 
 ```bash
 bash setup-voice.sh
-open -e voice-agent/.env
+open -e api/voice-agent/.env
 ```
 
-Copy the working LiveKit URL/key/secret and Gradium API key from your existing project's `.env`. Keep the same `AGENT_NAME=arbio-python-agent` (or the exact value in your dispatch rule) and your preferred `GRADIUM_VOICE`. Root `.env` is automatically loaded for the MCP token; no separate Gemini API key is required with managed inference. If your project doesn't offer the default model, set `ARBIO_LLM_MODEL` to a supported text Gemini model. Do not run both workers under the same name.
+Copy the working LiveKit URL/key/secret and Gradium API key from your existing project's `.env`. Keep the same `AGENT_NAME=arbio-python-agent` (or the exact value in your dispatch rule) and your preferred `GRADIUM_VOICE`. `api/.env` is automatically loaded for the MCP token; no separate Gemini API key is required with managed inference. If your project doesn't offer the default model, set `ARBIO_LLM_MODEL` to a supported text Gemini model. Do not run both workers under the same name.
 
 Terminal 2:
 
 ```bash
-bash voice-agent/run.sh
+bash api/voice-agent/run.sh
 ```
 
-**Option B — retain your already working Python code.** Back it up first. Copy `voice-agent/arbio_integration.py` into your old project next to `agent.py`. In the old virtual environment run `python -m pip install 'livekit-agents[mcp]~=1.8.0'`. Add `MCP_API_TOKEN` (from this project's root `.env`), `ARBIO_MCP_URL=http://127.0.0.1:8000/mcp` and `ARBIO_LLM_MODEL=google/gemini-3.8-flash` to the old `.env`. Do not change your `build_tts()`.
+**Option B — retain your already working Python code.** Back it up first. Copy `api/voice-agent/arbio_integration.py` into your old project next to `agent.py`. In the old virtual environment run `python -m pip install 'livekit-agents[mcp]~=1.8.0'`. Add `MCP_API_TOKEN` (from this project's `api/.env`), `ARBIO_MCP_URL=http://127.0.0.1:8000/mcp` and `ARBIO_LLM_MODEL=google/gemini-3.8-flash` to the old `.env`. Do not change your `build_tts()`.
 
 In your old `agent.py`, after loading dotenv:
 
@@ -104,10 +104,10 @@ Call the existing LiveKit number. Say: “I'm having trouble with Wi-Fi.” When
 Run offline unit tests (no external dependencies):
 
 ```bash
-python3 -m unittest discover -s tests -v
+python3 -m unittest discover -s api/tests -v
 ```
 
-Verified in the development container: Python compilation, shell syntax and four unit tests using a fixture repository. The real ClickHouse/MCP smoke test and telephone integration have not been executed because the container has no Docker, network dependency installation, or service credentials. Upstream schemas were inspected via the public raw JSON sources. The setup downloads them on your machine; this is not a verified immutable snapshot, so schema drift may require changes. This is a local hackathon prototype, not a production-ready authorization system. Before real use: strong authentication, scoped DB views/PII protection, rate limits across sessions, TLS and authenticated remote MCP transport, operational policy approval, durable case state, transactional ticket writes, and tests for interruption/idempotency. Disable or appropriately configure session recording for real guests; LiveKit logs may contain transcripts and caller numbers.
+Verified locally: Python compilation, shell syntax and five unit tests using a fixture repository. The imported upstream snapshot is not immutable, so refreshing it may expose schema drift that requires code changes. This is a local hackathon prototype, not a production-ready authorization system. Before real use: strong authentication, scoped DB views/PII protection, rate limits across sessions, TLS and authenticated remote MCP transport, operational policy approval, durable case state, transactional ticket writes, and tests for interruption/idempotency. Disable or appropriately configure session recording for real guests; LiveKit logs may contain transcripts and caller numbers.
 
 ## Sources
 - https://github.com/Namainchick/arbio-bbh-2026/tree/main/data

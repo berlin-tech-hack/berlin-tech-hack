@@ -1,3 +1,5 @@
+name: gemini-voice-agent
+
 services:
   clickhouse:
     image: clickhouse/clickhouse-server:25.8

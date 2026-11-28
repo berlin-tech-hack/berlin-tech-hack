@@ -4,9 +4,9 @@ import os
 import secrets
 from threading import RLock
 from mcp.server.fastmcp import FastMCP, Context
-from config import DATA, db, required
-from operations import Operations
-from repository import Repository
+from api.backend.config import DATA, db, required
+from api.backend.operations import Operations
+from api.backend.repository import Repository
 
 logging.basicConfig(level=logging.INFO)
 log=logging.getLogger('arbio-mcp')
