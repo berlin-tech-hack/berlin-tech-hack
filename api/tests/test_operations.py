@@ -68,7 +68,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(started['next_step']['id'],'confirm_scope')
         case_id=started['case']['id']
         premature=self.ops.resolve_support_case('call-one',case_id,'Guest says it might be fixed.')
-        self.assertEqual(premature.get('code'),'successful_retest_required')
+        self.assertEqual(premature.get('code'),'successful_outcome_required')
         self.progress_to_retest(case_id)
         final=self.ops.record_case_step('call-one',case_id,'retest_connection','resolved','webpage loaded')
         self.assertTrue(final['ok']); self.assertIsNone(final['next_step'])
@@ -117,5 +117,74 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(first['ok']); self.assertTrue(replay['ok']); self.assertTrue(replay['replayed'])
         conflict=self.ops.record_case_step('call-one',case_id,'confirm_scope','all_devices','different')
         self.assertEqual(conflict.get('code'),'step_out_of_order')
+
+    def test_all_remaining_playbooks_route_unresolved_cases(self):
+        paths=(
+            ('heating',(
+                ('heating_safety_check','no_hazard'),
+                ('heating_confirm_scope','both'),
+                ('heating_check_controls','controls_already_on'),
+                ('heating_retest','unresolved'),
+            ),'maintenance','high'),
+            ('access',(
+                ('access_safety_check','safe'),
+                ('access_identify_problem','locked_outside'),
+                ('access_safe_retry','retry_completed'),
+                ('access_retest','unresolved'),
+            ),'local_operations','urgent'),
+            ('cleaning',(
+                ('cleaning_identify_problem','bathroom_or_kitchen'),
+                ('cleaning_assess_impact','minor_but_usable'),
+                ('cleaning_choose_resolution','needs_reclean'),
+            ),'cleaning','normal'),
+            ('broken_item',(
+                ('item_classify','bedding_or_amenity'),
+                ('item_safety_check','safe_and_intact'),
+                ('item_safe_retry','not_applicable'),
+            ),'cleaning','normal'),
+            ('noise',(
+                ('noise_safety_check','no_immediate_danger'),
+                ('noise_identify_source','another_apartment'),
+                ('noise_current_status','ongoing'),
+            ),'local_operations','high'),
+        )
+        for issue,steps,team,priority in paths:
+            with self.subTest(issue=issue):
+                started=self.ops.start_case('call-one',issue)
+                self.assertTrue(started['ok'],started)
+                case_id=started['case']['id']
+                for step,outcome in steps:
+                    result=self.ops.record_case_step('call-one',case_id,step,outcome,'caller confirmed')
+                    self.assertTrue(result['ok'],result)
+                self.assertIsNone(result['next_step'])
+                escalated=self.ops.escalate_support_case('call-one',case_id,f'{issue} remains unresolved after reviewed steps.')
+                self.assertTrue(escalated['ok'],escalated)
+                self.assertEqual(escalated['ticket']['team'],team)
+                self.assertEqual(escalated['ticket']['priority'],priority)
+
+    def test_hazard_stops_troubleshooting_and_creates_urgent_ticket(self):
+        started=self.ops.start_case('call-one','hot water')
+        case_id=started['case']['id']
+        hazard=self.ops.record_case_step('call-one',case_id,'heating_safety_check','gas_or_co_alarm','guest reports gas smell')
+        self.assertTrue(hazard['ok']); self.assertIsNone(hazard['next_step'])
+        self.assertIn('emergency services',hazard['guest_instruction'])
+        self.assertIn('immediately',hazard['recommended_action'])
+        ticket=self.ops.escalate_support_case('call-one',case_id,'Guest reports a gas smell and was told to leave safely.')
+        self.assertEqual(ticket['ticket']['team'],'maintenance')
+        self.assertEqual(ticket['ticket']['priority'],'urgent')
+
+    def test_non_wifi_case_can_resolve_without_ticket(self):
+        case_id=self.ops.start_case('call-one','noise complaint')['case']['id']
+        steps=(
+            ('noise_safety_check','no_immediate_danger'),
+            ('noise_identify_source','street'),
+            ('noise_current_status','resolved'),
+        )
+        for step,outcome in steps:
+            result=self.ops.record_case_step('call-one',case_id,step,outcome,'caller confirmed')
+            self.assertTrue(result['ok'],result)
+        resolved=self.ops.resolve_support_case('call-one',case_id,'The noise stopped during the call.')
+        self.assertTrue(resolved['ok']); self.assertEqual(resolved['case']['status'],'resolved')
+        self.assertIsNone(self.ops.case_status('call-one',case_id)['ticket'])
 
 if __name__=='__main__': unittest.main()

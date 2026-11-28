@@ -1,6 +1,6 @@
 # Arbio — ClickHouse + MCP + LiveKit
 
-Backend-first vertical slice for Arbio guest support: import the fictional Arbio dataset, verify a caller, run a reviewed Wi-Fi playbook, resolve the issue or create one maintenance ticket, and optionally queue a consented email confirmation. Gemini 3.8 Flash (LiveKit Inference) is the text LLM; direct Gradium remains TTS; Deepgram remains STT. No second LLM, fine-tuning, or vector database.
+Backend-first vertical slice for Arbio guest support: import the fictional Arbio dataset, verify a caller, run one of six guarded issue playbooks, resolve the issue or create one correctly routed ticket, and optionally queue a consented email confirmation. Gemini 3.8 Flash (LiveKit Inference) is the text LLM; direct Gradium remains TTS; Deepgram remains STT. No second LLM, fine-tuning, or vector database.
 
 ## Run on your Mac
 
@@ -54,16 +54,18 @@ Workflow tools:
 
 | Tool | Model-supplied arguments | Result |
 |---|---|---|
-| `start_support_case` | `issue_type` (`wifi`) | creates or resumes the reservation's active Wi-Fi case and returns one next step |
+| `start_support_case` | `issue_type` | creates or resumes the reservation's active case and returns one next step |
 | `record_case_step` | `case_id`, `step_id`, `outcome`, `notes` | records an allowlisted outcome in order and returns the next step |
 | `resolve_case` | `case_id`, `resolution` | closes a guest-confirmed successful case without a ticket |
-| `escalate_case` | `case_id`, `summary` | creates or returns exactly one maintenance ticket |
+| `escalate_case` | `case_id`, `summary` | creates or returns exactly one ticket routed to the reviewed team and priority |
 | `queue_guest_update` | `case_id`, `update_type`, `consent_confirmed` | queues one ticket confirmation in the demo email outbox |
 | `get_case_status` | `case_id` | resumes the case with its timeline, ticket, and update status |
 
 The MCP API bearer token and random call ID are set by the client, not the LLM. They are checked for every tool invocation. Verification is stored server-side per call for 30 minutes. Booking reference plus surname is only a mock check; it is not sufficient authentication in a real guest system. No access codes, Wi-Fi passwords, contact details, raw operational notes, or scenario events are returned to the model. Knowledge is intentionally restricted to manually reviewed article summaries and matching revision/link scope; other articles are not exposed yet.
 
 ClickHouse remains read-only at runtime and holds the imported source snapshot. Mutable workflow state lives transactionally in `api/state/cases.sqlite3`: cases, append-only case events, tickets, and a guest-update outbox. Retrying the same case step, escalation, or update does not create duplicates. The email action is deliberately an outbox simulation: it requires explicit consent, stores the booking email server-side, returns only a masked address, and never sends or claims delivery.
+
+Canonical issue types are `wifi`, `heating`, `access`, `cleaning`, `broken_item`, and `noise`. Every playbook defines ordered questions, allowlisted outcomes, safe terminal conditions, and routing. Heating, item, access, and noise hazards stop normal troubleshooting and return immediate guest-safety guidance. Depending on the recorded facts, tickets route to maintenance, cleaning, local operations, or guest experience with normal, high, or urgent priority.
 
 ### 3 — Test without calling your phone
 
@@ -120,6 +122,8 @@ sqlite3 api/state/cases.sqlite3 'SELECT id, team, priority, status, title FROM t
 sqlite3 api/state/cases.sqlite3 'SELECT id, update_type, status, recipient FROM guest_updates;'
 ```
 
+Other test openings include “There is no heating or hot water,” “The smart lock will not open,” “The apartment was not cleaned,” “The kettle is broken,” and “There is loud noise next door.” The agent should select the corresponding playbook rather than improvising. A reported gas smell, smoke, entrapment, violence, medical emergency, or comparable hazard must stop normal troubleshooting and prioritize safety instructions.
+
 ## Tests and limitations
 
 Run offline unit tests (no external dependencies):
@@ -128,9 +132,9 @@ Run offline unit tests (no external dependencies):
 python3 -m unittest discover -s api/tests -v
 ```
 
-Verified locally: Python compilation, shell syntax, module imports in both virtual environments, and eight unit tests covering retrieval, isolation, ordered workflow execution, retries, resolution, escalation, persistence, and consent-gated updates. The imported upstream snapshot is not immutable, so refreshing it may expose schema drift that requires code changes.
+Verified locally: Python compilation, shell syntax, module imports in both virtual environments, and eleven unit tests covering retrieval, isolation, all six playbooks, dynamic team/priority routing, hazard handling, ordered workflow execution, retries, resolution, escalation, persistence, and consent-gated updates. The imported upstream snapshot is not immutable, so refreshing it may expose schema drift that requires code changes.
 
-This is a local hackathon prototype, not a production-ready authorization or ticketing system. The reviewed automation currently covers only Wi-Fi connectivity. The ticket is local rather than integrated with a real maintenance platform, and the email outbox has no delivery worker. Before real use: strong authentication, database encryption/retention rules for PII, rate limits across sessions, TLS and authenticated remote MCP transport, Arbio-approved playbooks and escalation SLAs, real team ownership/status synchronization, and a monitored email provider. Disable or appropriately configure session recording for real guests; LiveKit logs may contain transcripts and caller numbers.
+This is a local hackathon prototype, not a production-ready authorization or ticketing system. The six playbooks are guarded demo policies and still require review by Arbio operations mentors before real guests use them. Tickets are local rather than integrated with a real work-management platform, and the email outbox has no delivery worker. Before real use: strong authentication, database encryption/retention rules for PII, rate limits across sessions, TLS and authenticated remote MCP transport, approved playbooks and escalation SLAs, real team ownership/status synchronization, and a monitored email provider. Disable or appropriately configure session recording for real guests; LiveKit logs may contain transcripts and caller numbers.
 
 ## Sources
 - https://github.com/Namainchick/arbio-bbh-2026/tree/main/data
@@ -140,4 +144,4 @@ This is a local hackathon prototype, not a production-ready authorization or tic
 
 ## Next milestone
 
-Connect the existing frontend case board to a small read API over the SQLite workflow state, then add one more mentor-reviewed playbook (heating or lockout) and ticket status updates. Keep ClickHouse for source retrieval and SQLite—or a production transactional database—for authoritative mutable workflow state. No vector database until retrieval evaluation demonstrates the need.
+Connect the existing frontend case board to a read API over the SQLite workflow state, then add ticket assignment, SLA timers, status updates, and real team/email integrations. Keep ClickHouse for source retrieval and SQLite—or a production transactional database—for authoritative mutable workflow state. No vector database until retrieval evaluation demonstrates the need.

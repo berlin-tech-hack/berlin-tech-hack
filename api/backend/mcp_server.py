@@ -53,7 +53,7 @@ def search_knowledge(query: str, ctx: Context) -> dict:
 
 @server.tool()
 def start_support_case(issue_type: str, ctx: Context) -> dict:
-    """Start or resume the reviewed support workflow for the verified reservation. Currently issue_type must be wifi. Follow only the returned next_step and record the caller's real outcome."""
+    """Start or resume a reviewed workflow for the verified reservation. Use exactly one canonical issue_type: wifi, heating, access, cleaning, broken_item, or noise. Follow only the returned next_step and record the caller's real outcome."""
     with lock: result=ops.start_case(access(ctx),issue_type)
     log.info('start_support_case ok=%s created=%s',result.get('ok'),result.get('created')); return result
 
@@ -65,13 +65,13 @@ def record_case_step(case_id: str, step_id: str, outcome: str, notes: str, ctx: 
 
 @server.tool()
 def resolve_case(case_id: str, resolution: str, ctx: Context) -> dict:
-    """Resolve an open support case only after the guest explicitly confirms the issue now works. State concisely what solved it."""
+    """Resolve an open support case only after a reviewed terminal outcome confirms the issue is resolved. State concisely what solved it or what the guest confirmed."""
     with lock: result=ops.resolve_support_case(access(ctx),case_id,resolution)
     log.info('resolve_case ok=%s changed=%s',result.get('ok'),result.get('changed')); return result
 
 @server.tool()
 def escalate_case(case_id: str, summary: str, ctx: Context) -> dict:
-    """Create or retrieve one maintenance ticket for an unresolved reviewed workflow. Summarize only facts the guest gave and steps actually recorded."""
+    """Create or retrieve one correctly routed team ticket for an unresolved or safety-stopped workflow. Summarize only facts the guest gave and steps actually recorded."""
     with lock: result=ops.escalate_support_case(access(ctx),case_id,summary)
     log.info('escalate_case ok=%s created=%s',result.get('ok'),result.get('created')); return result
 
