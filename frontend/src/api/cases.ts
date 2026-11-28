@@ -25,6 +25,7 @@ const liveCase = z.object({
   owner: z.object({ team: z.string(), label: z.string() }).nullable(),
   summary: z.string(),
   next_action: z.string(),
+  action_label: z.string().nullable(),
   ticket: z
     .object({ id: z.string(), priority: z.string(), status: z.string() })
     .nullable(),
@@ -99,7 +100,7 @@ export function toCase(live: LiveCase): Case {
             _tag: "Decision",
             main: {
               label: live.next_action,
-              short: live.ticket ? "Take the ticket" : "I will follow up",
+              short: live.action_label ?? live.next_action,
             },
             alt: null,
             sentence: `${live.next_action}. What the guest already tried on the call is listed below, so nobody has to ask again.`,
@@ -181,4 +182,19 @@ export async function loadCases(
   })
   if (!response.ok) throw new Error(`Case feed returned ${response.status}`)
   return parseCases(await response.json())
+}
+
+/**
+ * Move a live case's ticket one step forward as the signed-in person: take it, then mark it resolved.
+ *
+ * @param id - The live case.
+ * @param by - Who is doing it, as shown on the ticket.
+ */
+export async function advanceCase(id: string, by: string): Promise<void> {
+  const response = await fetch(`/api/cases/${encodeURIComponent(id)}/advance`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ by }),
+  })
+  if (!response.ok) throw new Error(`Case action returned ${response.status}`)
 }

@@ -80,6 +80,10 @@ def _history(events, zone):
             lines.append({'at': at, 'who': '', 'kind': 'event', 'text': f"Ticket opened for {team}, priority {payload.get('priority')}."})
         elif kind == 'guest_update_queued':
             lines.append({'at': at, 'who': '', 'kind': 'event', 'text': 'Email confirmation queued for the guest (demo outbox, not delivered).'})
+        elif kind == 'ticket_in_progress':
+            lines.append({'at': at, 'who': payload.get('by', ''), 'kind': 'staff', 'text': 'Took the ticket.'})
+        elif kind == 'ticket_resolved':
+            lines.append({'at': at, 'who': payload.get('by', ''), 'kind': 'staff', 'text': 'Marked the ticket resolved.'})
         elif kind == 'case_resolved':
             lines.append({'at': at, 'who': 'AI agent', 'kind': 'auto', 'text': f"Solved on the call: {payload.get('resolution')}"})
     return lines, steps
@@ -112,20 +116,26 @@ def board_case(detail, booking, flat, city, book, zone, now=None):
     if ticket:
         priority, team = ticket['priority'], ticket['team']
         team_label = TEAM_LABELS.get(team, words(team))
-        holder, headline = 'person', 'not solved on the call'
+        holder, headline, action_label = 'person', 'not solved on the call', 'Take the ticket'
         next_action = f"Take the {team_label} ticket and give {guest['first']} an ETA"
+        owner_label = team_label
+        taken_by = next((event['payload'].get('by') for event in events if event['event_type'] == 'ticket_in_progress'), None)
+        if taken_by:
+            headline, action_label = 'being fixed', 'Mark resolved'
+            next_action = f"{taken_by} has the ticket. Mark it resolved once {guest['first']} confirms it works"
+            owner_label = f"{team_label} · {taken_by}"
         summary = case['summary'] or ticket['title']
         reply = (f"Hi {guest['first']}, thank you for your patience on the phone. Our {team_label.lower()} team now has "
                  f"your {issue} request and I will confirm a time with you shortly. "
                  "You do not need to explain anything again: we have everything you already tried.")
     elif dropped:
-        priority, team, holder, headline = 'high', 'guest_communication', 'person', 'call ended early'
+        priority, team, holder, headline, action_label = 'high', 'guest_communication', 'person', 'call ended early', 'I will follow up'
         next_action = f"Call or message {guest['first']}: the call ended at step {case['current_step'] + 1} of {total} without a fix"
         summary = f"The call ended before the {issue} playbook finished. No ticket exists yet."
         reply = (f"Hi {guest['first']}, we were cut off while looking at your {issue} problem. "
                  "I have the steps you already tried. Is it still not working?")
     else:
-        priority, team, holder, headline = (book or {}).get('escalation', {}).get('priority', 'normal'), None, 'ai', 'guest on the phone'
+        priority, team, holder, headline, action_label = (book or {}).get('escalation', {}).get('priority', 'normal'), None, 'ai', 'guest on the phone', None
         next_action = f"On the call with {guest['first']}: step {min(case['current_step'] + 1, total)} of {total}"
         summary = f"The voice agent is working through the {issue} playbook with the guest."
         reply = None
@@ -140,9 +150,10 @@ def board_case(detail, booking, flat, city, book, zone, now=None):
         'holder': holder,
         'urgency': URGENCY.get(priority, 'Medium'),
         'due': 'live call' if holder == 'ai' else DUE.get(priority, 'today'),
-        'owner': {'team': team, 'label': TEAM_LABELS.get(team, words(team))} if team else None,
+        'owner': {'team': team, 'label': owner_label if ticket else TEAM_LABELS.get(team, words(team))} if team else None,
         'summary': summary,
         'next_action': next_action,
+        'action_label': action_label,
         'ticket': {key: ticket[key] for key in ('id', 'team', 'priority', 'status', 'title', 'created_at', 'updated_at')} if ticket else None,
         'guest': guest,
         'history': history,

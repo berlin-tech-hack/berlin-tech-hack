@@ -237,6 +237,26 @@ class CaseStore:
             ticket = connection.execute('SELECT * FROM tickets WHERE id=?', (ticket_id,)).fetchone()
             return self._row(ticket), True
 
+    def advance_ticket(self, case_id, by):
+        """Move a ticket one step forward: open → in_progress → resolved. Resolving closes the case."""
+        timestamp = now()
+        with self._connect() as connection:
+            ticket = connection.execute('SELECT * FROM tickets WHERE case_id=?', (case_id,)).fetchone()
+            if not ticket:
+                raise CaseStoreError('ticket_required', 'This case has no ticket.')
+            status = {'open': 'in_progress', 'in_progress': 'resolved'}.get(ticket['status'])
+            if status:
+                connection.execute('UPDATE tickets SET status=?,updated_at=? WHERE id=?', (status, timestamp, ticket['id']))
+                if status == 'resolved':
+                    connection.execute("UPDATE cases SET status='resolved',resolved_at=?,updated_at=? WHERE id=?", (timestamp, timestamp, case_id))
+                else:
+                    connection.execute('UPDATE cases SET updated_at=? WHERE id=?', (timestamp, case_id))
+                connection.execute(
+                    'INSERT INTO case_events(case_id,event_type,step_id,payload,created_at) VALUES (?,?,?,?,?)',
+                    (case_id, 'ticket_' + status, None, json.dumps({'by': by}, ensure_ascii=False), timestamp),
+                )
+            return self._row(connection.execute('SELECT * FROM tickets WHERE id=?', (ticket['id'],)).fetchone())
+
     def queue_update(self, case_id, update_type, recipient, subject, body):
         timestamp = now()
         with self._connect() as connection:

@@ -145,6 +145,19 @@ class WorkflowTests(unittest.TestCase):
             self.assertNotIn(secret,str(board))
         self.assertEqual(self.ops.staff_case('case_missing').get('code'),'case_not_found')
 
+    def test_staff_takes_then_resolves_a_ticket(self):
+        case_id=self.ops.start_case('call-one','wifi')['case']['id']
+        self.progress_to_retest(case_id)
+        self.ops.record_case_step('call-one',case_id,'retest_connection','unresolved','')
+        self.ops.escalate_support_case('call-one',case_id,'Wi-Fi is still offline after the router restart.')
+        taken=self.ops.advance_staff_case(case_id,'Jonas Albrecht')['case']
+        self.assertEqual((taken['ticket']['status'],taken['action_label'],taken['owner']['label']),('in_progress','Mark resolved','Maintenance · Jonas Albrecht'))
+        done=self.ops.advance_staff_case(case_id,'Jonas Albrecht')['case']
+        self.assertEqual((done['status'],done['ticket']['status']),('resolved','resolved'))
+        self.assertEqual(self.ops.staff_cases()['cases'],[])
+        day=datetime.fromisoformat(self.store.get_case(case_id)['resolved_at']).date().isoformat()
+        self.assertIn('ticket resolved by the team',self.ops.handled_today(day)['items'][0]['text'])
+
     def test_staff_board_flags_a_call_that_ended_without_an_outcome(self):
         from datetime import timedelta, timezone
         from zoneinfo import ZoneInfo

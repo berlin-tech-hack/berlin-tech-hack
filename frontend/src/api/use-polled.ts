@@ -7,14 +7,16 @@ import { useEffect, useState } from "react"
  * @param load - Fetches the value. Must be a stable function, not one created during render.
  * @param initial - What to show before the first answer.
  * @param everyMs - How often to ask.
- * @returns The latest value the backend gave.
+ * @returns The latest value the backend gave, and a function that asks again right now.
  */
 export function usePolled<T>(
   load: (signal: AbortSignal) => Promise<T>,
   initial: T,
   everyMs = 3_000
-): T {
+): readonly [T, () => void] {
   const [value, setValue] = useState(initial)
+  // Bumping the tick restarts the effect, which asks straight away.
+  const [tick, setTick] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
     let loading = false
@@ -36,6 +38,6 @@ export function usePolled<T>(
       controller.abort()
       window.clearInterval(timer)
     }
-  }, [load, everyMs])
-  return value
+  }, [load, everyMs, tick])
+  return [value, () => setTick((t) => t + 1)]
 }

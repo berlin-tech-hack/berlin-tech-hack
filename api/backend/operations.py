@@ -436,6 +436,22 @@ class Operations:
         if not case: return err('Support case not found.',code='case_not_found')
         return {'ok':True,'case':case}
 
+    def advance_staff_case(self,case_id,by,timezone_name='Europe/Berlin'):
+        """A person takes the ticket, then marks it resolved. Local staff UI only; not an MCP tool."""
+        if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')
+        case_id=str(case_id or '').strip(); person=' '.join(str(by or '').split())[:80] or 'Staff'
+        detail=self.case_store.detail(case_id)
+        if not detail: return err('Support case not found.',code='case_not_found')
+        try:
+            if not detail['ticket']:
+                # A dropped call has no ticket yet; following up on it opens one for Guest Communication.
+                self.case_store.escalate_case(case_id,'guest_communication','high','Follow up after a dropped call',
+                                              'The call ended before the playbook finished.','The call ended before the playbook finished.')
+            self.case_store.advance_ticket(case_id,person)
+        except CaseStoreError as exc:
+            return err(str(exc),code=exc.code)
+        return self.staff_case(case_id,timezone_name)
+
     def handled_today(self,day=None,timezone_name='Europe/Berlin'):
         if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')
         try:
@@ -454,7 +470,8 @@ class Operations:
             items.append({
                 'id':case['id'],
                 'at':resolved.strftime('%H:%M'),
-                'text':f"{book['title'] if book else case['issue_type']} solved during the guest call",
+                'text':f"{book['title'] if book else case['issue_type']} "
+                       +('ticket resolved by the team' if self.case_store.detail(case['id'])['ticket'] else 'solved during the guest call'),
                 'flat':flat,
             })
         return {'ok':True,'date':target.isoformat(),'items':items}

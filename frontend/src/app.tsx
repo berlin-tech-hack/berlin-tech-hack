@@ -1,6 +1,6 @@
 import { useMemo, useReducer } from "react"
 
-import { loadCases } from "./api/cases"
+import { advanceCase, loadCases } from "./api/cases"
 import { loadHandled, mergeHandled } from "./api/handled"
 import { usePolled } from "./api/use-polled"
 import { initial, reduce } from "./app-state"
@@ -24,8 +24,8 @@ const NOTHING_HANDLED: ReadonlyArray<Handled> = []
  */
 export function App({ snapshot }: { readonly snapshot: Snapshot }) {
   const [state, dispatch] = useReducer(reduce, initial)
-  const liveHandled = usePolled(loadHandled, NOTHING_HANDLED)
-  const liveCases = usePolled(loadCases, NO_CASES)
+  const [liveHandled, refreshHandled] = usePolled(loadHandled, NOTHING_HANDLED)
+  const [liveCases, refreshCases] = usePolled(loadCases, NO_CASES)
   const handled = useMemo(() => mergeHandled(snapshot.handled, liveHandled), [snapshot.handled, liveHandled])
   const now = clockAfter(snapshot.now, snapshot.events, state.applied)
   // Live cases from the voice agent sit in front of the scripted snapshot cases, on the same board.
@@ -62,7 +62,14 @@ export function App({ snapshot }: { readonly snapshot: Snapshot }) {
               now={now}
               decision={state.decisions[openCase.id] ?? null}
               onBoard={() => dispatch({ _tag: "BoardOpened" })}
-              onDecide={(decision) => dispatch({ _tag: "Decided", id: openCase.id, decision })}
+              onDecide={(decision) => {
+                // A live case's step is saved on the backend; a scripted snapshot case only changes this screen.
+                if (!liveCases.some((c) => c.id === openCase.id)) return dispatch({ _tag: "Decided", id: openCase.id, decision })
+                void advanceCase(openCase.id, state.seat.person).finally(() => {
+                  refreshCases()
+                  refreshHandled()
+                })
+              }}
               onUndo={() => dispatch({ _tag: "DecisionUndone", id: openCase.id })}
             />
           ) : (
