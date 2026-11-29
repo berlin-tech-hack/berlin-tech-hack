@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import os
@@ -11,6 +12,7 @@ from zoneinfo import ZoneInfo
 from starlette.responses import JSONResponse, Response
 from board import BoardStore, KINDS, ids_resolver, person
 from case_store import CaseStore
+from chat import Chat
 from config import BOARD_SNAPSHOT, CASE_DB, DATA, db, required
 from operations import Operations
 from repository import Repository
@@ -157,8 +159,11 @@ def send_guest_sms(case_id: str, message_type: str, ctx: Context) -> dict:
 def timezone_name():
     return json.loads((DATA/'_meta.json').read_text()).get('timezone','Europe/Berlin')
 
-def staff_route(path,method='GET'):
-    """Register a JSON route for the local staff UI: CORS, local callers only, one lock."""
+def staff_route(path,method='GET',locked=True):
+    """Register a JSON route for the local staff UI: CORS, local callers only, one lock.
+
+    locked=False runs the handler in a worker thread without the lock; it must take the lock itself.
+    """
     def register(read):
         @server.custom_route(path,methods=[method,'OPTIONS'])
         async def route(request: Request):
@@ -173,7 +178,10 @@ def staff_route(path,method='GET'):
             body=json_object(await request.body()) if method=='POST' else None
             if method=='POST' and body is None:
                 return JSONResponse({'ok':False,'error':'The body must be a JSON object.','code':'invalid_json'},status_code=400,headers=headers)
-            with lock: result=read(request) if body is None else read(request,body)
+            if locked:
+                with lock: result=read(request) if body is None else read(request,body)
+            else:
+                result=await asyncio.to_thread(read,request,body)
             status=200 if result.get('ok') else 404 if result.get('code') in ('case_not_found','task_not_found') else 400
             return JSONResponse(result,status_code=status,headers=headers)
         return route
@@ -195,6 +203,15 @@ def case_feed(request):
 def case_copilot(request):
     # Returns at once; Gemini runs in a background thread so the shared lock is never held for seconds.
     return copilot.copilot(request.path_params['case_id'])
+
+@staff_route('/api/chat/reservations')
+def chat_reservations(request):
+    return chat.reservations()
+
+# A turn waits seconds on Gemini, which the phone agent must not queue behind; the chat locks each operation instead.
+@staff_route('/api/chat',method='POST',locked=False)
+def chat_turn(request,body):
+    return chat.turn(body.get('reservation_id'),body.get('thread_id'),message_text(body.get('text')))
 
 @staff_route('/api/cases/{case_id}/advance',method='POST')
 def case_advance(request,body):
@@ -250,6 +267,7 @@ if __name__=='__main__':
     log.info('Board: %s',f'seeded {seeded} cases from {BOARD_SNAPSHOT}' if seeded else 'cases already stored')
     # The copilot is staff-side and reads the staff-only tables; the phone agent keeps the reader client.
     copilot=Copilot(repo,StaffData(db(False)),board,store,ZoneInfo(timezone_name()),snapshot)
+    chat=Chat(ops,lock,timezone_name())
     log.info('Starting MCP at http://127.0.0.1:%s/mcp (snapshot %s, cases %s)',os.getenv('MCP_PORT','8000'),snapshot,CASE_DB)
     try: server.run(transport='streamable-http')
     finally: client.close()

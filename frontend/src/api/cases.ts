@@ -103,7 +103,7 @@ export function toCase(live: LiveCase): Case {
               short: live.action_label ?? live.next_action,
             },
             alt: null,
-            sentence: `${live.next_action}. What the guest already tried on the call is listed below, so nobody has to ask again.`,
+            sentence: `${live.next_action}. What the guest already tried is listed below, so nobody has to ask again.`,
             call: null,
             aftermath: null,
           },
@@ -149,7 +149,7 @@ export function toCase(live: LiveCase): Case {
       why:
         live.holder === "ai"
           ? "The voice agent is following the reviewed playbook step by step."
-          : "The reviewed playbook ran out of safe steps on the call.",
+          : "The reviewed playbook ran out of safe steps with the guest.",
       steps: tried,
       rule: live.rule,
       sources: live.playbook

@@ -100,7 +100,7 @@ class CaseStore:
     def _row(row):
         return dict(row) if row else None
 
-    def create_case(self, reservation_id, unit_id, book, call_id):
+    def create_case(self, reservation_id, unit_id, book, call_id, channel=None):
         timestamp = now()
         with self._connect() as connection:
             existing = connection.execute(
@@ -118,7 +118,8 @@ class CaseStore:
             )
             connection.execute(
                 'INSERT INTO case_events(case_id,event_type,step_id,payload,created_at) VALUES (?,?,?,?,?)',
-                (case_id, 'case_started', None, json.dumps({'call_id': call_id}), timestamp),
+                # Only a chat marks its channel, so every stored phone case keeps reading as a call.
+                (case_id, 'case_started', None, json.dumps({'call_id': call_id, **({'channel': channel} if channel else {})}), timestamp),
             )
             created = connection.execute('SELECT * FROM cases WHERE id=?', (case_id,)).fetchone()
             return self._row(created), True

@@ -62,14 +62,22 @@ def _guest(booking):
     }
 
 
+def channel(events):
+    """'chat' for a case the guest chat started, else 'call': only chat cases mark it in their first event."""
+    started = next((event for event in events if event['event_type'] == 'case_started'), None)
+    return 'chat' if started and started['payload'].get('channel') == 'chat' else 'call'
+
+
 def _history(events, zone):
     """Turn the append-only event log into the lines a person reads, oldest first."""
     lines, steps = [], []
+    chat = channel(events) == 'chat'
     for event in events:
         at = _clock(event['created_at'], zone)
         kind, payload = event['event_type'], event['payload']
         if kind == 'case_started':
-            lines.append({'at': at, 'who': 'AI agent', 'kind': 'auto', 'text': 'Answered the call, verified the booking and started the playbook.'})
+            text = "Answered the guest's message and started the playbook." if chat else 'Answered the call, verified the booking and started the playbook.'
+            lines.append({'at': at, 'who': 'AI agent', 'kind': 'auto', 'text': text})
         elif kind == 'playbook_step':
             step = {'step': words(event['step_id']), 'outcome': words(payload.get('outcome')).lower(), 'notes': payload.get('notes') or ''}
             steps.append(step)
@@ -87,7 +95,7 @@ def _history(events, zone):
         elif kind == 'ticket_resolved':
             lines.append({'at': at, 'who': payload.get('by', ''), 'kind': 'staff', 'text': 'Marked the ticket resolved.'})
         elif kind == 'case_resolved':
-            lines.append({'at': at, 'who': 'AI agent', 'kind': 'auto', 'text': f"Solved on the call: {payload.get('resolution')}"})
+            lines.append({'at': at, 'who': 'AI agent', 'kind': 'auto', 'text': f"Solved {'in the chat' if chat else 'on the call'}: {payload.get('resolution')}"})
         elif kind in ('message', 'reply_sent'):
             lines.append({'at': at, 'who': payload.get('who', ''), 'kind': payload.get('kind', 'staff'), 'text': payload.get('text', '')})
     return lines, steps
@@ -115,12 +123,14 @@ def board_case(detail, booking, flat, city, book, zone, now=None):
     # "Wi-Fi" keeps its capitals mid-sentence; every other playbook title reads as a common noun.
     issue = title if title.startswith('Wi-Fi') else title[:1].lower() + title[1:]
     idle = now - datetime.fromisoformat(case['updated_at'])
-    dropped = case['status'] == 'open' and idle > CALL_DROPPED_AFTER
+    chat = channel(events) == 'chat'
+    # A chat thread that goes quiet is a guest who has not replied yet, not a dropped call.
+    dropped = not chat and case['status'] == 'open' and idle > CALL_DROPPED_AFTER
 
     if ticket:
         priority, team = ticket['priority'], ticket['team']
         team_label = TEAM_LABELS.get(team, words(team))
-        holder, headline, action_label = 'person', 'not solved on the call', 'Take the ticket'
+        holder, headline, action_label = 'person', 'not solved in the chat' if chat else 'not solved on the call', 'Take the ticket'
         next_action = f"Take the {team_label} ticket and give {guest['first']} an ETA"
         owner_label = team_label
         taken_by = next((event['payload'].get('by') for event in events if event['event_type'] == 'ticket_in_progress'), None)
@@ -129,7 +139,7 @@ def board_case(detail, booking, flat, city, book, zone, now=None):
             next_action = f"{taken_by} has the ticket. Mark it resolved once {guest['first']} confirms it works"
             owner_label = f"{team_label} · {taken_by}"
         summary = case['summary'] or ticket['title']
-        reply = (f"Hi {guest['first']}, thank you for your patience on the phone. Our {team_label.lower()} team now has "
+        reply = (f"Hi {guest['first']}, thank you for your patience{'' if chat else ' on the phone'}. Our {team_label.lower()} team now has "
                  f"your {issue} request and I will confirm a time with you shortly. "
                  "You do not need to explain anything again: we have everything you already tried.")
     elif dropped:
@@ -139,9 +149,10 @@ def board_case(detail, booking, flat, city, book, zone, now=None):
         reply = (f"Hi {guest['first']}, we were cut off while looking at your {issue} problem. "
                  "I have the steps you already tried. Is it still not working?")
     else:
-        priority, team, holder, headline, action_label = (book or {}).get('escalation', {}).get('priority', 'normal'), None, 'ai', 'guest on the phone', None
-        next_action = f"On the call with {guest['first']}: step {min(case['current_step'] + 1, total)} of {total}"
-        summary = f"The voice agent is working through the {issue} playbook with the guest."
+        priority, team, holder, action_label = (book or {}).get('escalation', {}).get('priority', 'normal'), None, 'ai', None
+        headline = 'guest in the chat' if chat else 'guest on the phone'
+        next_action = f"{'In the chat' if chat else 'On the call'} with {guest['first']}: step {min(case['current_step'] + 1, total)} of {total}"
+        summary = f"The {'chat assistant' if chat else 'voice agent'} is working through the {issue} playbook with the guest."
         reply = None
 
     return {
@@ -153,7 +164,7 @@ def board_case(detail, booking, flat, city, book, zone, now=None):
         'city': CITIES.get(city, city),
         'holder': holder,
         'urgency': URGENCY.get(priority, 'Medium'),
-        'due': 'live call' if holder == 'ai' else DUE.get(priority, 'today'),
+        'due': ('live chat' if chat else 'live call') if holder == 'ai' else DUE.get(priority, 'today'),
         'owner': {'team': team, 'label': owner_label if ticket else TEAM_LABELS.get(team, words(team))} if team else None,
         'summary': summary,
         'next_action': next_action,
