@@ -45,7 +45,7 @@ Already ~85% built for voice (Gradium + Gemini + MCP). Add **Vonage SMS** and **
 - [x] **Wire `GuestThread` as a real Airbnb/Booking chat channel** (`frontend/src/guest/guest-thread.tsx` + `POST /api/chat`):
   - Add a reservation selector at the top (loaded from real Arbio reservations, since OTA threads already know the guest & booking).
   - Run Gemini with the same `Operations` tools: simple requests (Wi-Fi password, check-in info, house rules) auto-resolve in the guest's language and appear in **"Done today"**; unresolved/complex issues open/update a live case on the staff board.
-- [ ] **Stream live voice turns to the backend** (`api/voice-agent/agent.py`): push guest & assistant utterances to `POST /api/cases/:id/messages` as they happen.
+- [x] **Stream live voice turns to the backend** (`api/voice-agent/agent.py`): push guest & assistant utterances to `POST /api/cases/:id/messages` as they happen.
 
 ---
 

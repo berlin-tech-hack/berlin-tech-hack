@@ -110,6 +110,7 @@ Staff HTTP API, served by `api/backend/mcp_server.py`. Local callers only; brows
 | `POST /api/cases/:id/tasks/:task_id` | Set a task `state` (`open` or `done`) |
 | `POST /api/cases/:id/decisions` | Record a decision; `null` undoes it |
 | `POST /api/cases/:id/messages` | Add a message: `text`, `kind` (`guest`, `auto`, `staff`), `who` |
+| `POST /api/calls/:call_id/turns` | One spoken turn from the phone agent (`role`, `text`; MCP bearer token). Held until the call has a case, then stored with credentials redacted |
 | `POST /api/cases/:id/reply` | Staff reply into the guest thread; `sms: true` also texts the guest through Vonage |
 | `POST /api/events` | `{replay: "next"}` plays the next scripted event, or `{case_id, text}` injects one |
 | `POST /api/replay/reset` | Reset the replayed day |
@@ -196,7 +197,7 @@ Imported tables: `reservations`, `units`, `properties`, `knowledge`, `cleaning_a
 
 - Local prototype. Booking reference plus surname is a mock check, not real authentication.
 - The email update is an outbox only; nothing is sent.
-- The voice agent does not yet stream live turns into `POST /api/cases/:id/messages`.
+- Live voice turns reach the case screen through `POST /api/calls/:call_id/turns`. This is tested against the backend but not yet on a real call.
 - Not yet run end to end with live voice keys.
 
 ## License

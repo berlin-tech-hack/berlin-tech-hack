@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -9,7 +10,7 @@ from livekit.plugins import gradium, silero
 
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / '.env')
-from arbio_integration import PROMPT, arbio_tools, arbio_llm
+from arbio_integration import PROMPT, TurnPoster, arbio_tools, arbio_llm
 
 logger = logging.getLogger('gemini-phone-agent')
 server = AgentServer()
@@ -59,8 +60,8 @@ def build_tts():
 
 
 class PhoneAssistant(Agent):
-    def __init__(self):
-        super().__init__(instructions=PROMPT, tools=arbio_tools())
+    def __init__(self, call_id):
+        super().__init__(instructions=PROMPT, tools=arbio_tools(call_id))
 
     async def on_enter(self):
         self.session.say(os.getenv('GREETING', "Hi, you've reached Arbio Customer Support. How can I help you today?"))
@@ -78,7 +79,15 @@ async def answer_call(ctx: JobContext):
         vad=silero.VAD.load(),
         stt_context_options={'keyterms': demo_guest_surnames()},
     )
-    await session.start(agent=PhoneAssistant(), room=ctx.room)
+    # One id for the tools and the transcript, so the backend puts the spoken turns on the case the tools open.
+    call_id = uuid.uuid4().hex
+    turns = TurnPoster(call_id)
+
+    @session.on('conversation_item_added')
+    def on_item(event):
+        turns.add(getattr(event.item, 'role', None), getattr(event.item, 'text_content', None))
+
+    await session.start(agent=PhoneAssistant(call_id), room=ctx.room)
     await ctx.connect()
 
 

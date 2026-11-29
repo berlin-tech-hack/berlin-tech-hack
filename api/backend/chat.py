@@ -106,6 +106,16 @@ def err(message, code):
     return {'ok': False, 'error': message, 'code': code}
 
 
+def booking_secrets(ops, reservation_id):
+    """Every credential this booking could be given, longest first, so each staff-side line can be checked against all of them."""
+    booking = ops.repo.booking(reservation_id) or {}
+    unit = ops.repo.unit(booking.get('unitResourceId')) or {}
+    known = {str(((unit.get('profile') or {}).get('wifiDetails') or {}).get('password') or '')}
+    known |= {str(item.get('code') or '') for item in ops.repo.access_codes(reservation_id)}
+    known.add(str((REVIEWED_BACKUPS.get(booking.get('unitResourceId')) or {}).get('code') or ''))
+    return sorted((s for s in known if len(s) >= 4), key=len, reverse=True)
+
+
 def model():
     return os.getenv('ARBIO_CHAT_MODEL', '').strip() or gemini.model()
 
@@ -136,17 +146,13 @@ class Chat:
             if not bound['ok']:
                 return None, bound
             booking = self.ops.repo.booking(reservation_id)
-            unit = self.ops.repo.unit(booking['unitResourceId']) or {}
-            # Every credential this booking could be given, so each staff-side line can be checked against all of them.
-            known = {str(((unit.get('profile') or {}).get('wifiDetails') or {}).get('password') or '')}
-            known |= {str(item.get('code') or '') for item in self.ops.repo.access_codes(reservation_id)}
-            known.add(str((REVIEWED_BACKUPS.get(booking['unitResourceId']) or {}).get('code') or ''))
+            known = booking_secrets(self.ops, reservation_id)
         guest = booking.get('guest') or {}
         thread = {'id': thread_id, 'reservation_id': reservation_id, 'unit_id': booking['unitResourceId'],
                   'first_name': guest.get('firstName') or 'Guest', 'language': str(guest.get('preferredLanguage') or 'en').lower(),
                   'system': SYSTEM.format(first_name=guest.get('firstName') or 'the guest', listing=booking.get('listingName') or 'the apartment',
                                           arrival=booking.get('arrivalDate'), departure=booking.get('departureDate')),
-                  'secrets': sorted((s for s in known if len(s) >= 4), key=len, reverse=True),
+                  'secrets': known,
                   'history': [], 'turns': [], 'posted': 0, 'case_id': None, 'answered': set()}
         self.threads[thread_id] = thread
         return thread, None
