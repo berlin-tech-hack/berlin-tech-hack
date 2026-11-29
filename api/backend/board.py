@@ -280,3 +280,9 @@ class BoardStore:
     def events(self, case_id):
         with self._connect() as connection:
             return [dict(row) for row in connection.execute('SELECT * FROM board_events WHERE case_id=? ORDER BY id', (case_id,))]
+
+    def ids(self):
+        """Unit, bookings and scope of every board case, which the case document itself does not carry."""
+        with self._connect() as connection:
+            return {row['id']: {'unit_id': row['unit_id'], 'reservation_ids': json.loads(row['reservation_ids']), 'scope': row['scope']}
+                    for row in connection.execute('SELECT id,unit_id,reservation_ids,scope FROM board_cases ORDER BY position')}
