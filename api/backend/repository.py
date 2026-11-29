@@ -26,6 +26,7 @@ class Repository:
     def unit(self, uid):
         rows=self._query('SELECT payload FROM units WHERE id={id:String} LIMIT 1',{'id':uid}); return rows[0] if rows else None
     def units(self): return self._query('SELECT payload FROM units ORDER BY id')
+    def reservations(self): return self._query('SELECT payload FROM reservations ORDER BY id')
     def reservations_for_guests(self, names):
         return self._query(
             "SELECT payload FROM reservations WHERE JSONExtractString(payload,'guest','fullName') IN {names:Array(String)} ORDER BY id",

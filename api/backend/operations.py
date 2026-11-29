@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from case_store import CaseStoreError
 from playbooks import escalation_policy, outcome_policy, playbook as get_playbook, render_step
 from sms import send_sms
-from staff_view import TEAM_LABELS, board_case
+from staff_view import TEAM_LABELS, board_case, channel
 
 # Explicitly reviewed guest-safe summaries of specific source revisions. No raw
 # knowledge articles, access codes, staff contacts, or future scenarios returned.
@@ -36,7 +36,7 @@ class Operations:
         if parsed.tzinfo is None: parsed=parsed.replace(tzinfo=timezone.utc)
         self.snapshot_at=parsed
         self.snapshot_date=parsed.date()
-        self.case_store=case_store; self.sessions={}; self.attempts={}
+        self.case_store=case_store; self.sessions={}; self.attempts={}; self.chats=set()
     def verify(self, call_id, booking_reference, last_name):
         if call_id in self.sessions and self.sessions[call_id][1]>time.monotonic():
             return err('Already verified for this call; cannot switch reservations.')
@@ -64,6 +64,21 @@ class Operations:
                        code='details_mismatch',attempts_remaining=4-count)
         r=matches[0]; self.sessions[call_id]=(r['resourceId'],now+1800)
         return {'ok':True,'verified':True,'verification_level':'mock_booking_match','first_name':r.get('guest',{}).get('firstName')}
+    def stay_current(self,r):
+        return (r.get('isCurrent') is True and r.get('lifecycleState') not in ('completed','cancelled','canceled')
+                and date.fromisoformat(r['arrivalDate'])<=self.snapshot_date<=date.fromisoformat(r['departureDate']))
+    def bind(self, call_id, reservation_id):
+        """Bind a guest chat thread to its reservation without a booking-reference check.
+
+        An Airbnb or Booking.com thread exists only between the platform's signed-in guest and
+        this one booking, so the platform has already done what the phone call does by voice.
+        """
+        if call_id in self.sessions: return err('This thread is already bound to a reservation.',code='already_bound')
+        r=self.repo.booking(str(reservation_id or '').strip()) if reservation_id else None
+        if not r or not self.stay_current(r): return err('No current reservation with this id.',code='reservation_not_current')
+        # A message thread lasts the whole stay, not one phone call.
+        self.sessions[call_id]=(r['resourceId'],time.monotonic()+12*3600); self.chats.add(call_id)
+        return {'ok':True,'first_name':r.get('guest',{}).get('firstName')}
     def _booking(self,call_id):
         rid,expiry=self.sessions.get(call_id,('',0))
         return self.repo.booking(rid) if expiry>time.monotonic() else None
@@ -275,7 +290,7 @@ class Operations:
         chain=self._hierarchy(booking)
         if not chain: return err('Apartment data unavailable.',code='apartment_unavailable')
         profile=chain[0].get('profile') or {}; wifi=profile.get('wifiDetails') or {}
-        case,created=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],book,call_id)
+        case,created=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],book,call_id,'chat' if call_id in self.chats else None)
         context={'ssid':wifi.get('ssid'),'router_location':wifi.get('routerLocation')}
         next_step=render_step(book,case['current_step'],context) if case['status']=='open' else None
         if case['status']=='escalated':
@@ -525,11 +540,15 @@ class Operations:
             unit=self.repo.unit(case['unit_id']) or {}
             flat=(unit.get('profile') or {}).get('name') or 'Apartment'
             resolved=datetime.fromisoformat(case['resolved_at']).astimezone(zone)
+            # A chat answer has no playbook; its summary already reads as the feed line.
+            detail=self.case_store.detail(case['id']) if book else None
+            text=(f"{book['title']} "+('ticket resolved by the team' if detail['ticket']
+                                       else 'solved in the guest chat' if channel(detail['events'])=='chat' else 'solved during the guest call')
+                  if book else case['summary'] or case['issue_type'])
             items.append({
                 'id':case['id'],
                 'at':resolved.strftime('%H:%M'),
-                'text':f"{book['title'] if book else case['issue_type']} "
-                       +('ticket resolved by the team' if self.case_store.detail(case['id'])['ticket'] else 'solved during the guest call'),
+                'text':text,
                 'flat':flat,
             })
         return {'ok':True,'date':target.isoformat(),'items':items}
