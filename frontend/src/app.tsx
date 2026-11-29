@@ -1,4 +1,4 @@
-import { useMemo, useReducer } from "react"
+import { useEffect, useMemo, useReducer } from "react"
 
 import {
   decideCase,
@@ -11,7 +11,7 @@ import { advanceCase, loadCases } from "./api/cases"
 import { loadHandled, mergeHandled } from "./api/handled"
 import { sendReply } from "./api/reply"
 import { usePolled } from "./api/use-polled"
-import { initial, reduce } from "./app-state"
+import { initial, pathOf, reduce } from "./app-state"
 import { Board } from "./board/board"
 import { CaseScreen } from "./case/case-screen"
 import * as Clock from "./domain/clock"
@@ -32,6 +32,31 @@ const NOTHING_HANDLED: ReadonlyArray<Handled> = []
  */
 export function App({ snapshot: bundled }: { readonly snapshot: Snapshot }) {
   const [state, dispatch] = useReducer(reduce, initial)
+  const path = pathOf(state.view)
+  useEffect(() => {
+    if (window.location.pathname !== path)
+      window.history.pushState(null, "", path)
+  }, [path])
+  useEffect(() => {
+    const onPop = () =>
+      dispatch({ _tag: "PathChanged", path: window.location.pathname })
+    window.addEventListener("popstate", onPop)
+    return () => window.removeEventListener("popstate", onPop)
+  }, [])
+  const caseOpen = state.view._tag === "Case"
+  useEffect(() => {
+    if (!caseOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      // Escape inside an open select or a half-written reply belongs to that control, not to the case.
+      if (e.key !== "Escape" || e.defaultPrevented) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest("input, textarea, select, [contenteditable=true]"))
+        return
+      dispatch({ _tag: "BoardOpened" })
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [caseOpen])
   const [board, refreshBoard] = usePolled(loadBoard, {
     snapshot: bundled,
     decisions: {},

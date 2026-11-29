@@ -27,6 +27,7 @@ export type Action =
   | { readonly _tag: "GuestThreadOpened" }
   | { readonly _tag: "GuestBesideToggled" }
   | { readonly _tag: "CaseOpened"; readonly id: CaseId }
+  | { readonly _tag: "PathChanged"; readonly path: string }
   | {
       readonly _tag: "Decided"
       readonly id: CaseId
@@ -36,10 +37,41 @@ export type Action =
   | { readonly _tag: "DayAdvanced"; readonly total: number }
   | { readonly _tag: "DayRewound" }
 
-/** The app as it opens: Lena's board at the snapshot moment. */
+/**
+ * The view a URL path names; anything unknown is the board.
+ *
+ * @param path - A location pathname, like `/cases/c-12`.
+ * @returns The view it shows.
+ */
+export function viewOf(path: string): View {
+  if (path === "/guest") return { _tag: "GuestThread" }
+  const match = /^\/cases\/([^/]+)$/.exec(path)
+  if (match?.[1])
+    return { _tag: "Case", id: decodeURIComponent(match[1]) as CaseId }
+  return { _tag: "Board" }
+}
+
+/**
+ * The URL path that shows a view.
+ *
+ * @param view - What the main area shows.
+ * @returns Its pathname.
+ */
+export function pathOf(view: View): string {
+  switch (view._tag) {
+    case "Board":
+      return "/"
+    case "Case":
+      return `/cases/${encodeURIComponent(view.id)}`
+    case "GuestThread":
+      return "/guest"
+  }
+}
+
+/** The app as it opens: Lena's board at the snapshot moment, or the view its URL names. */
 export const initial: AppState = {
   seat: SEATS[0],
-  view: { _tag: "Board" },
+  view: viewOf(window.location.pathname),
   decisions: {},
   applied: 0,
   guestBeside: false,
@@ -73,6 +105,14 @@ export function reduce(state: AppState, action: Action): AppState {
       }
     case "CaseOpened":
       return { ...state, view: { _tag: "Case", id: action.id } }
+    case "PathChanged": {
+      const view = viewOf(action.path)
+      return {
+        ...state,
+        view,
+        guestBeside: view._tag === "GuestThread" ? false : state.guestBeside,
+      }
+    }
     case "Decided":
       return {
         ...state,
