@@ -13,7 +13,7 @@ const DEPARTMENT: Record<string, TeamKey> = {
   guest_communication: "gc",
 }
 
-const liveCase = z.object({
+export const liveCaseSchema = z.object({
   id: z.string().min(1),
   status: z.enum(["open", "escalated", "call_dropped", "resolved"]),
   title: z.string(),
@@ -56,9 +56,9 @@ const liveCase = z.object({
 })
 
 /** A case as the backend's staff read model sends it. */
-export type LiveCase = z.infer<typeof liveCase>
+export type LiveCase = z.infer<typeof liveCaseSchema>
 
-const feed = z.object({ ok: z.literal(true), cases: z.array(liveCase) })
+const feed = z.object({ ok: z.literal(true), cases: z.array(liveCaseSchema) })
 
 /**
  * Translate a backend case into the board's own `Case`, so every screen keeps working with one model.

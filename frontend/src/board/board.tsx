@@ -43,6 +43,33 @@ function Watching({ watching }: { readonly watching: ReadonlyArray<Watch> }) {
   )
 }
 
+function CompletedCard(props: { readonly item: Handled; readonly onOpen: (() => void) | null }) {
+  const content = (
+    <>
+      <div className="flex items-start gap-2.5">
+        <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full bg-brand text-[0.625rem] font-medium" aria-hidden="true">
+          ✓
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="text-sm leading-snug font-medium text-foreground">{props.item.text}</div>
+          <div className="mt-1.5 text-xs text-muted-foreground">
+            {props.item.flat} · {props.item.at}
+          </div>
+        </div>
+      </div>
+      {props.onOpen && <div className="mt-2 ps-6.5 text-xs text-muted-foreground">View conversation</div>}
+    </>
+  )
+  const classes = "w-full rounded-card bg-card p-3.5 text-left ring-1 ring-border transition-[box-shadow,transform] duration-200"
+  return props.onOpen ? (
+    <button className={`${classes} hover:-translate-y-0.5 hover:ring-foreground/25`} onClick={props.onOpen}>
+      {content}
+    </button>
+  ) : (
+    <div className={classes}>{content}</div>
+  )
+}
+
 function line(c: Case, lane: Lane, seat: Seat, teams: Record<TeamKey, string>, decision: Decision | null): string {
   if (decision && c.next._tag === "Decision" && c.next.aftermath) return c.next.aftermath.status
   if (lane === "waiting") return waitingOn(c, seat, teams) ?? LANE_NAMES.waiting
@@ -106,16 +133,10 @@ export function Board(props: {
           )
         })}
         <Column name={LANE_NAMES.done} count={props.handled.length}>
-          <ul className="space-y-3 px-1.5 pb-1.5 text-xs text-muted-foreground">
-            {props.handled.map((h) => (
-              <li key={h.at + h.text}>
-                <div className="text-foreground">{h.text}</div>
-                <div className="mt-0.5">
-                  {h.flat} · {h.at}
-                </div>
-              </li>
-            ))}
-          </ul>
+          {props.handled.map((h) => {
+            const completed = h.case
+            return <CompletedCard key={h.id ?? h.at + h.text} item={h} onOpen={completed ? () => props.onOpen(completed.id) : null} />
+          })}
         </Column>
       </div>
     </div>

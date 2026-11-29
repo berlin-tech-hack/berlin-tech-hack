@@ -144,7 +144,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertIsNone(status['ticket']); self.assertEqual(status['guest_updates'],[])
         resolved_day=datetime.fromisoformat(self.store.get_case(case_id)['resolved_at']).date().isoformat()
         handled=self.ops.handled_today(resolved_day)
-        self.assertTrue(any(item['id']==case_id and item['flat']=='Test studio' for item in handled['items']))
+        item=next(item for item in handled['items'] if item['id']==case_id)
+        self.assertEqual((item['flat'],item['case']['status'],item['case']['title']),('Test studio','resolved','Wi-Fi connectivity: completed'))
+        self.assertTrue(any(event['kind']=='auto' and 'Solved on the call' in event['text'] for event in item['case']['history']))
 
     def test_staff_board_shows_open_then_escalated_case_with_history(self):
         case_id=self.ops.start_case('call-one','wifi')['case']['id']

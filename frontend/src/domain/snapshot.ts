@@ -8,9 +8,12 @@ import { err, ok, type Result } from "./result"
 
 /** Work the AI finished without a person. */
 export type Handled = {
+  readonly id: CaseId | null
   readonly at: string
   readonly text: string
   readonly flat: string
+  /** Full details exist for real completed cases; bundled fallback rows predate the conversation log. */
+  readonly case: Case | null
 }
 
 /** Something the AI is keeping an eye on that has not gone wrong yet. */
@@ -231,7 +234,7 @@ export function parse(input: unknown): Result<Snapshot, InvalidSnapshot> {
     day: data.now.split("·")[0]?.trim() ?? data.now,
     teams: data.teams,
     cases: data.cases,
-    handled: data.handled.map((h) => ({ at: h.t, text: h.text, flat: h.flat })),
+    handled: data.handled.map((h) => ({ id: null, at: h.t, text: h.text, flat: h.flat, case: null })),
     watching: data.watching,
     events: data.upcoming.map((e) => ({ at: e.t, caseId: e.case, text: e.text })),
   })

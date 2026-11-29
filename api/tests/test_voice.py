@@ -88,7 +88,11 @@ class VoiceTests(unittest.TestCase):
         self.assertTrue(ended['resolved'])
         case=store.get_case(second['case_id'])
         self.assertEqual(case['status'],'resolved')
-        self.assertEqual(len(ops.handled_today(case['resolved_at'][:10])['items']),1)
+        handled=ops.handled_today(case['resolved_at'][:10])['items']
+        self.assertEqual(len(handled),1)
+        self.assertEqual(handled[0]['case']['status'],'resolved')
+        self.assertTrue(any(event['kind']=='guest' for event in handled[0]['case']['history']))
+        self.assertTrue(any(event['kind']=='auto' for event in handled[0]['case']['history']))
 
     def test_problem_case_supersedes_pending_information_record(self):
         store,ops,voice=self.make()
