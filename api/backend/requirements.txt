@@ -1,3 +1,4 @@
 clickhouse-connect>=0.8.15,<1
 mcp>=1.30,<2
 python-dotenv>=1,<2
+google-auth[requests]>=2.30,<3

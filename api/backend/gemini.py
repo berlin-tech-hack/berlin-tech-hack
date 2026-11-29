@@ -17,14 +17,24 @@ _token = {'value': None, 'at': 0.0}
 
 
 def _vertex_token():
-    # The project's org policy forbids API keys, so Vertex calls use the gcloud login's OAuth token.
+    # The project's org policy forbids API keys, so Vertex calls use an OAuth token: from the shared
+    # service-account key in Doppler, so teammates need no gcloud login, else from the local gcloud login.
     # Tokens last an hour; refreshing at 45 minutes keeps one from expiring mid-request.
     if not _token['value'] or time.time() - _token['at'] > 45 * 60:
-        command = ['gcloud', 'auth', 'print-access-token']
-        account = os.getenv('VERTEX_ACCOUNT', '').strip()
-        if account:
-            command.append('--account=' + account)
-        _token['value'] = subprocess.run(command, capture_output=True, text=True, check=True).stdout.strip()
+        key = os.getenv('GOOGLE_APPLICATION_CREDENTIALS_JSON', '').strip()
+        if key:
+            from google.auth.transport.requests import Request
+            from google.oauth2 import service_account
+            credentials = service_account.Credentials.from_service_account_info(
+                json.loads(key), scopes=['https://www.googleapis.com/auth/cloud-platform'])
+            credentials.refresh(Request())
+            _token['value'] = credentials.token
+        else:
+            command = ['gcloud', 'auth', 'print-access-token']
+            account = os.getenv('VERTEX_ACCOUNT', '').strip()
+            if account:
+                command.append('--account=' + account)
+            _token['value'] = subprocess.run(command, capture_output=True, text=True, check=True).stdout.strip()
         _token['at'] = time.time()
     return _token['value']
 
