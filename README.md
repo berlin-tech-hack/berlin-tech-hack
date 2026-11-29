@@ -129,7 +129,8 @@ Endpoint `http://127.0.0.1:8000/mcp` (streamable HTTP). Every call needs the bea
 | `get_guest_access_instructions` | none | Entry steps and eligible code |
 | `get_lock_status` | none | Timestamped lock snapshot for the guest's access path |
 | `get_backup_key` | `case_id` | Backup key-box, only at the access playbook's backup step |
-| `search_knowledge` | `query` | Up to three scoped knowledge summaries |
+| `search_knowledge` | `query` | Up to three scoped knowledge summaries; records an answered call or opens a follow-up when none match |
+| `handoff_guest_question` | none | Catch-all Guest Communication ticket for a verified request without a reviewed workflow |
 | `start_support_case` | `issue_type` | Open or resume a case, returns the next step |
 | `record_case_step` | `case_id`, `step_id`, `outcome`, `notes` | Record an allowed outcome, returns the next step |
 | `resolve_case` | `case_id`, `resolution` | Close a confirmed fix |

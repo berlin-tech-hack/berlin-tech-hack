@@ -17,11 +17,14 @@ REVIEWED = {
  'kne-c8bca49063ac':(1,'Lindenhof quiet hours noise trash pets luggage house rules','Quiet hours are 22:00 to 06:00 and Sundays. No pets or luggage storage in the building.'),
  'kne-354d3eb61abf':(1,'heating hot water radiator boiler kalt Heizung','The front building has shared central heating and hot water; the back building has individual boilers. Hot water in the front building may take around a minute. Escalate unresolved problems; do not advise gas repairs.'),
  'kne-4ce8284acf81':(1,'wifi wi-fi wlan internet router connection network','For the Vodafone Station, unplug the power cable, wait 30 seconds, reconnect, then allow about five minutes. Confirm equipment and safe access before advising this step.'),
+ 'kne-68cf4ec7d881':(1,'parking car park garage parking space vehicle auto parkplatz stellplatz','The Kanalblick garage costs 15 EUR per night, has a 2.00 m height limit, and is only for guests who booked it.'),
  'kne-bd0f087c097f':(1,'quiet hours noise lift elevator house rules Hofgarten','Quiet hours are 22:00 to 06:00, and all day on Sundays and public holidays. The lift is for at most three people.'),
 }
 
 def norm(value):
     return ''.join(c for c in unicodedata.normalize('NFKD',str(value or '').casefold()) if not unicodedata.combining(c) and c.isalnum())
+
+ANSWERED='Guest question answered during the call.'
 
 def err(msg, code=None, **details):
     result={'ok':False,'error':msg}
@@ -36,9 +39,12 @@ class Operations:
         if parsed.tzinfo is None: parsed=parsed.replace(tzinfo=timezone.utc)
         self.snapshot_at=parsed
         self.snapshot_date=parsed.date()
-        self.case_store=case_store; self.sessions={}; self.attempts={}; self.chats=set(); self.wifi_noted=set()
+        self.case_store=case_store; self.sessions={}; self.attempts={}; self.chats=set()
         # A resumed case was opened by an earlier call, so the store alone cannot say where this call's spoken turns go.
         self.call_cases={}
+        # A successful read tool becomes a completed dashboard record only
+        # after the assistant has actually spoken its answer; the value is its "Done today" line.
+        self.pending_answers={}
     def verify(self, call_id, booking_reference, last_name):
         if call_id in self.sessions and self.sessions[call_id][1]>time.monotonic():
             return err('Already verified for this call; cannot switch reservations.')
@@ -65,6 +71,9 @@ class Operations:
             return err('Verification failed. Do not guess or try surname variants. Ask the caller to spell the exact surname and confirm the complete reference before making one new attempt.',
                        code='details_mismatch',attempts_remaining=4-count)
         r=matches[0]; self.sessions[call_id]=(r['resourceId'],now+1800)
+        case_id=self.call_cases.get(call_id)
+        if case_id and self.case_store:
+            self.case_store.bind_case(case_id,r['resourceId'],r['unitResourceId'])
         return {'ok':True,'verified':True,'verification_level':'mock_booking_match','first_name':r.get('guest',{}).get('firstName')}
     def stay_current(self,r):
         return (r.get('isCurrent') is True and r.get('lifecycleState') not in ('completed','cancelled','canceled')
@@ -153,14 +162,6 @@ class Operations:
         if not wifi.get('ssid') or not wifi.get('password'):
             return err('Wi-Fi credentials are unavailable for this apartment.',code='wifi_credentials_unavailable')
         self._audit(call_id,booking,'wifi_credentials_released',booking['unitResourceId'])
-        if call_id not in self.chats and call_id not in self.wifi_noted and self._workflow_ready():
-            # Texting the password reads it a second time; one call is one line in the feed.
-            self.wifi_noted.add(call_id)
-            # A question answered on the phone has no playbook; a case resolved on the spot is what puts it in "Done today".
-            # The chat records its own answers, and an open case of this type means the call already has its line.
-            case,created=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],
-                {'issue_type':'call_wifi','id':'guest_call_answer','version':1},call_id)
-            if created: self.case_store.resolve_case(case['id'],'Wi-Fi details given on the guest call')
         return {
             'ok':True,
             'network':wifi['ssid'],
@@ -274,9 +275,92 @@ class Operations:
             if not any(l.get('linkMode')=='include' and l.get('resourceId') in scope for l in links): continue
             words=set(re.findall(r'\w+',reviewed[1].casefold()+' '+str(rev.get('title','')).casefold()))
             score=len(terms&words)
-            if score: hits.append((score,{'article_id':aid,'title':rev.get('title'),'revision':reviewed[0],'guidance':reviewed[2],'review_status':'demo summary; validate with Arbio'}))
+            if score:
+                guidance=reviewed[2]
+                if aid=='kne-68cf4ec7d881':
+                    extras=(r.get('pricing') or {}).get('extras') or []
+                    has_space=any(any(word in str(extra.get('name') or '').casefold() for word in ('garage','parking','parkplatz','stellplatz')) for extra in extras)
+                    guidance += (' This verified reservation includes a paid garage-space extra. Use space 17, enter from Kanalgasse, and find the remote in the kitchen drawer left of the stove.' if has_space else
+                                 ' This verified reservation does not show a parking-space extra; do not promise garage access or availability.')
+                hits.append((score,{'article_id':aid,'title':rev.get('title'),'revision':reviewed[0],'guidance':guidance,'review_status':'demo summary; validate with Arbio'}))
         hits.sort(key=lambda x:(-x[0],x[1]['article_id']))
         return {'ok':True,'matches':[hit[1] for hit in hits[:3]],'note':'If no matching reviewed guidance, ask clarifying questions or refer to human support. Do not invent actions.'}
+
+    def record_answered_question(self,call_id):
+        """Open a short-lived record that the voice turn resolves only after the answer is spoken."""
+        booking=self._booking(call_id)
+        if not booking: return err('Verify the guest first.',code='verification_required')
+        if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')
+        summary=self.pending_answers.pop(call_id,None) or ANSWERED
+        current=self.case_store.get_case(self.call_cases.get(call_id,''))
+        if current and current['status'] in ('open','escalated') and current['issue_type']!='voice_call':
+            return {'ok':True,'created':False,'case':self._public_case(current),'summary':summary,'note':'The answer belongs to the existing support case.'}
+        book={'issue_type':'voice_info','id':'guest_voice_answer','version':1}
+        # The live call record itself becomes the answer, so a later problem on the same call cannot swallow it.
+        case=self._promote(current,booking,book)
+        if case: created=True
+        elif current and current['issue_type']=='voice_info':
+            # One call is one line in Done today, however many questions it answers.
+            case,created=current,False
+        else:
+            case,created=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],book,call_id)
+        self.call_cases[call_id]=case['id']
+        return {'ok':True,'created':created,'case':self._public_case(case),'summary':summary,
+                'note':'The case moves to Done today after the spoken assistant turn is posted.'}
+
+    def _promote(self,current,booking,book):
+        """Turn this call's open live-call record into the case for book, or None when it cannot be."""
+        if not (current and current['status']=='open' and current['issue_type']=='voice_call'): return None
+        return self.case_store.promote_call(current['id'],booking['resourceId'],booking['unitResourceId'],book)
+
+    def start_call(self,call_id):
+        """Persist every connected voice call before verification or diagnosis."""
+        if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')
+        current=self.case_store.get_case(self.call_cases.get(call_id,''))
+        if current: return {'ok':True,'created':False,'case':self._public_case(current)}
+        book={'issue_type':'voice_call','id':'live_voice_call','version':1}
+        scope='call_'+call_id
+        case,created=self.case_store.create_case(scope,scope,book,call_id)
+        # A call started from the guest thread is bound before it connects; without its booking the card
+        # would read "Guest" and the transcript could not redact that booking's Wi-Fi password and codes.
+        booking=self._booking(call_id)
+        if created and booking: case=self.case_store.bind_case(case['id'],booking['resourceId'],booking['unitResourceId'])
+        self.call_cases[call_id]=case['id']
+        return {'ok':True,'created':created,'case':self._public_case(case)}
+
+    def mark_answer_pending(self,call_id,summary=None):
+        """Remember that a verified read tool produced information to be spoken."""
+        if self._booking(call_id): self.pending_answers[call_id]=summary or ANSWERED
+
+    def clear_answer_pending(self,call_id):
+        self.pending_answers.pop(call_id,None)
+
+    def handoff_question(self,call_id):
+        """Create the safe catch-all when no reviewed workflow or answer applies."""
+        booking=self._booking(call_id)
+        if not booking: return err('Verify the guest first.',code='verification_required')
+        if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')
+        self.pending_answers.pop(call_id,None)
+        current=self.case_store.get_case(self.call_cases.get(call_id,''))
+        book={'issue_type':'guest_question','id':'guest_question_handover','version':1}
+        case=self._promote(current,booking,book)
+        if case:
+            created=True
+        elif current and current['status'] in ('open','escalated') and current['issue_type']!='voice_call':
+            detail=self.case_store.detail(current['id'])
+            return {'ok':True,'created':False,'case':self._public_case(current),'ticket':detail['ticket'],
+                    'message':'The existing support case remains responsible for this request.'}
+        else:
+            case,created=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],book,call_id)
+        ticket,ticket_created=self.case_store.escalate_case(
+            case['id'],'guest_communication','normal','Answer the guest question',
+            'Review the redacted call transcript and reply with verified information.',
+            'The voice assistant could not safely resolve this request; Guest Communication must follow up.',
+        )
+        case=self.case_store.get_case(case['id']); self.call_cases[call_id]=case['id']
+        return {'ok':True,'created':created,'ticket_created':ticket_created,'case':self._public_case(case),
+                'ticket':{key:ticket[key] for key in ('id','team','priority','status','title')},
+                'message':'A Guest Communication ticket is open. Tell the guest the team will follow up; do not claim a live transfer.'}
 
     def _workflow_ready(self):
         return self.case_store is not None
@@ -304,12 +388,17 @@ class Operations:
         booking=self._booking(call_id)
         if not booking: return err('Verify the guest first.',code='verification_required')
         if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')
+        self.pending_answers.pop(call_id,None)
         book=get_playbook(issue_type)
         if not book: return err('Supported issues are Wi-Fi, heating or hot water, access, cleaning, missing or broken items, and noise.',code='unsupported_issue')
         chain=self._hierarchy(booking)
         if not chain: return err('Apartment data unavailable.',code='apartment_unavailable')
         profile=chain[0].get('profile') or {}; wifi=profile.get('wifiDetails') or {}
-        case,created=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],book,call_id,'chat' if call_id in self.chats else None)
+        current=self.case_store.get_case(self.call_cases.get(call_id,''))
+        case=self._promote(current,booking,book)
+        if case: created=True
+        else:
+            case,created=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],book,call_id,'chat' if call_id in self.chats else None)
         self.call_cases[call_id]=case['id']
         context={'ssid':wifi.get('ssid'),'router_location':wifi.get('routerLocation')}
         next_step=render_step(book,case['current_step'],context) if case['status']=='open' else None

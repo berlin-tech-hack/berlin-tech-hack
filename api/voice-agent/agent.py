@@ -97,7 +97,7 @@ async def answer_call(ctx: JobContext):
     if not isinstance(dispatch, dict):
         dispatch = {}
     bound = isinstance(dispatch.get('call_id'), str) and re.fullmatch(r'[0-9a-f]{32}', dispatch['call_id'])
-    # One id for the tools and the transcript, so the backend puts the spoken turns on the case the tools open.
+    # One id for the live call, tools and transcript, so the dashboard follows the same record end to end.
     call_id = dispatch['call_id'] if bound else uuid.uuid4().hex
     first_name = str(dispatch.get('guest_first_name') or '') if bound and dispatch.get('pre_verified') is True else None
     turns = TurnPoster(call_id)
@@ -105,6 +105,10 @@ async def answer_call(ctx: JobContext):
     @session.on('conversation_item_added')
     def on_item(event):
         turns.add(getattr(event.item, 'role', None), getattr(event.item, 'text_content', None))
+
+    @session.on('close')
+    def on_close(event):
+        turns.finish()
 
     await session.start(agent=PhoneAssistant(call_id, first_name), room=ctx.room)
     await ctx.connect()
