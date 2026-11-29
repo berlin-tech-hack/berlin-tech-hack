@@ -19,12 +19,12 @@ Partner technologies (**5 / 4 minimum**): **Gradium**, **ClickHouse**, **Google 
 All data comes from Arbio's official dataset (`api/data/*.json`). ClickHouse is the analytical/event/observability engine; SQLite (`api/backend/case_store.py`) is the transactional case/task/reply store (mirrored to ClickHouse `case_events`).
 
 - [x] **Ingest all Arbio datasets into ClickHouse** (`api/backend/ingest.py`): add queryable tables for `cleaning_and_repairs`, `conversations`, `people`, and `emails` alongside existing `reservations`, `units`, `properties`, `knowledge`, `smart_lock_devices`, `reservation_access_codes`, and `reservation_entry_guides`.
-- [ ] **Add ClickHouse event & agent observability tables**: `case_events` (all case/ticket/message/rule events) and `agent_traces` (tool calls, Gemini copilot calls, latency, rule triggers — replaces Langfuse natively inside ClickHouse).
-- [ ] **Upgrade case store for multi-team tasks & seeding** (`api/backend/case_store.py`):
+- [x] **Add ClickHouse event & agent observability tables**: `case_events` (all case/ticket/message/rule events) and `agent_traces` (tool calls, Gemini copilot calls, latency, rule triggers — replaces Langfuse natively inside ClickHouse).
+- [x] **Upgrade case store for multi-team tasks & seeding** (`api/backend/case_store.py`):
   - Add `tasks` table (multiple tasks per case across `pm` / `gx` / `gc`, with `state`, `owner`, `rule_id`), `scope` (`reservation` | `unit` | `building`), `related_case_ids`, and `found_by` (`guest` | `ai`).
   - Seed the board from Arbio's mock data (`frontend/src/data/snapshot.json` scenarios + live ClickHouse SQL detectors) on startup so **every** case on the board is 100% API-backed and persisted (no browser-only fake state).
-- [ ] **Enrich playbook ontology** (`api/backend/playbooks.py`): add `scope` rules (`reservation` / `unit` / `building`), **cost/approval limits** (e.g., repair > €250 needs owner approval; compensation caps), SLA targets, and guest wording guardrails.
-- [ ] **Complete the HTTP API** (`api/backend/mcp_server.py`, plus fix PR #5's CSRF/Origin & malformed-JSON checks):
+- [x] **Enrich playbook ontology** (`api/backend/playbooks.py`): add `scope` rules (`reservation` / `unit` / `building`), **cost/approval limits** (e.g., repair > €250 needs owner approval; compensation caps), SLA targets, and guest wording guardrails.
+- [x] **Complete the HTTP API** (`api/backend/mcp_server.py`, plus fix PR #5's CSRF/Origin & malformed-JSON checks):
   - `GET /api/cases`, `GET /api/cases/:id`, `GET /api/handled`
   - `POST /api/chat` (OTA guest chat turn — Airbnb/Booking mock)
   - `POST /api/cases/:id/messages` (ingest live voice call turns)
@@ -39,10 +39,10 @@ All data comes from Arbio's official dataset (`api/data/*.json`). ClickHouse is 
 Already ~85% built for voice (Gradium + Gemini + MCP). Add **Vonage SMS** and **Airbnb/Booking chat** reusing the exact same `Operations` engine.
 
 - [x] Voice agent verification, Wi-Fi credentials, entry instructions, lock status snapshot, gated backup key-box, 6 deterministic playbooks, ticket creation, and "Done today" feed.
-- [ ] **Vonage SMS tool (`send_guest_sms`)** (5th partner tech — no 2FA needed):
+- [x] **Vonage SMS tool (`send_guest_sms`)** (5th partner tech — no 2FA needed):
   - Add `send_guest_sms(case_id, message_type, content)` using Vonage SMS REST API (with `VONAGE_DEMO_TO` env override so live demos text your phone reliably).
   - Update `api/voice-agent/arbio_integration.py` prompt so the voice agent offers/sends an SMS whenever it shares critical info (Wi-Fi password, backup key-box code, or open ticket summary) so the guest doesn't forget it.
-- [ ] **Wire `GuestThread` as a real Airbnb/Booking chat channel** (`frontend/src/guest/guest-thread.tsx` + `POST /api/chat`):
+- [x] **Wire `GuestThread` as a real Airbnb/Booking chat channel** (`frontend/src/guest/guest-thread.tsx` + `POST /api/chat`):
   - Add a reservation selector at the top (loaded from real Arbio reservations, since OTA threads already know the guest & booking).
   - Run Gemini with the same `Operations` tools: simple requests (Wi-Fi password, check-in info, house rules) auto-resolve in the guest's language and appear in **"Done today"**; unresolved/complex issues open/update a live case on the staff board.
 - [ ] **Stream live voice turns to the backend** (`api/voice-agent/agent.py`): push guest & assistant utterances to `POST /api/cases/:id/messages` as they happen.
@@ -66,9 +66,9 @@ Already ~85% built for voice (Gradium + Gemini + MCP). Add **Vonage SMS** and **
    - `recommended_action`: next move + owning team + playbook rule ID
 
 **Tasks:**
-- [ ] Build `api/backend/copilot.py` implementing the Scoped Case Dossier + structured Gemini call (logged to ClickHouse `agent_traces`).
-- [ ] Render **live transcript** + compact **AI Copilot widget** (tips, cited facts, rule badge) on `CaseScreen` (`frontend/src/case/`), refreshed automatically as new call/chat turns arrive.
-- [ ] Wire `ReplyDock` (`frontend/src/case/reply-dock.tsx`) to `POST /api/cases/:id/reply`: persists the reply, displays it immediately in `GuestThread`, and optionally sends a Vonage SMS update.
+- [x] Build `api/backend/copilot.py` implementing the Scoped Case Dossier + structured Gemini call (logged to ClickHouse `agent_traces`).
+- [x] Render **live transcript** + compact **AI Copilot widget** (tips, cited facts, rule badge) on `CaseScreen` (`frontend/src/case/`), refreshed automatically as new call/chat turns arrive.
+- [x] Wire `ReplyDock` (`frontend/src/case/reply-dock.tsx`) to `POST /api/cases/:id/reply`: persists the reply, displays it immediately in `GuestThread`, and optionally sends a Vonage SMS update.
 
 ---
 
@@ -76,23 +76,23 @@ Already ~85% built for voice (Gradium + Gemini + MCP). Add **Vonage SMS** and **
 
 ClickHouse powers cross-stream analytical detection, event history, and agent observability; a deterministic rule engine mutates tickets/tasks and attributes every automatic change to a rule.
 
-- [ ] **Write 4 real ClickHouse SQL detectors** (`api/backend/detectors.py`), run on startup and on every `POST /api/events`, opening/updating `"Found by AI"` cases:
+- [x] **Write 4 real ClickHouse SQL detectors** (`api/backend/detectors.py`), run on startup and on every `POST /api/events`, opening/updating `"Found by AI"` cases:
   1. **Low lock battery (<15%) before an upcoming arrival** (`smart_lock_devices` ⋈ `reservations` — e.g. Lindenhof 11 at 9%, unit scope)
   2. **Double booking** (overlapping active `reservations` on the same unit — multi-reservation scope)
   3. **Check-out / check-in turnaround clash** (`reservations` ⋈ `cleaning_and_repairs` tight window — unit scope)
   4. **Building-wide incident** (2+ open cases/complaints in the same `parent` building within a rolling window — upgrades scope to `building`, links sibling cases, bumps priority)
-- [ ] **Build the deterministic Rule Engine** (`api/backend/rules.py`):
+- [x] **Build the deterministic Rule Engine** (`api/backend/rules.py`):
   - Uses Gemini **only** to classify free-text guest/external messages into a canonical event type (`guest_followup`, `hazard_reported`, `second_unit_affected`, `isp_outage`, `job_completed`, `guest_confirmed_fixed`).
   - Deterministic rules update urgency, scope, linked cases, and multi-team tasks, recording exact `rule_id` + human-readable explanation on the case timeline.
-- [ ] **Wire the Replay Bar** (`frontend/src/replay/replay-bar.tsx`) to post real events to `POST /api/events` so clicking **Next** triggers live ClickHouse detection + rule mutations + updated Gemini drafts across the board.
-- [ ] **Show rule attribution** on automatic board/task changes ("Why this changed: Rule X") and persist all task checkboxes & decisions via the API.
+- [x] **Wire the Replay Bar** (`frontend/src/replay/replay-bar.tsx`) to post real events to `POST /api/events` so clicking **Next** triggers live ClickHouse detection + rule mutations + updated Gemini drafts across the board.
+- [x] **Show rule attribution** on automatic board/task changes ("Why this changed: Rule X") and persist all task checkboxes & decisions via the API.
 
 ---
 
 ## Submission (Before Sunday 14:00)
 
-- [ ] Add `LICENSE` (MIT).
-- [ ] Rewrite `README.md`: problem overview, 3-layer architecture diagram, setup & run steps, API & MCP tool reference, playbook ontology, ClickHouse detectors/observability, and partner tech summary (including Aikido scan results).
+- [x] Add `LICENSE` (MIT).
+- [x] Rewrite `README.md`: problem overview, 3-layer architecture diagram, setup & run steps, API & MCP tool reference, playbook ontology, ClickHouse detectors/observability, and partner tech summary (including Aikido scan results).
 - [ ] Verify GitHub repository is **public** with full source code.
 - [ ] Record a **2-minute video demo** (Loom) walking through one continuous story:
   1. **0:00–0:35 — Layer 1:** Guest calls (Gradium + Gemini) or texts in `GuestThread` → Wi-Fi solved + **Vonage SMS** sent → lands in **"Done today"**; second issue escalates.
