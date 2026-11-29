@@ -14,7 +14,7 @@ import time
 
 from chat import booking_secrets
 from copilot import HIDDEN, scrub
-from operations import ANSWERED
+from operations import ANSWERED, HANDOFF_TITLE
 
 KINDS = {'guest': 'guest', 'assistant': 'auto'}
 log = logging.getLogger('arbio-voice')
@@ -94,8 +94,15 @@ class Voice:
             # Do not append a new topic to a completed record. Hold it until a
             # new read, problem, or handoff decides where those turns belong.
             case_id=None
-        if (not case_id or (current and current['issue_type']=='voice_call')) and kind=='auto' and HANDOFF.search(text) and self.ops._booking(call_id):
-            handed=self.ops.handoff_question(call_id)
+        generic_handoff = False
+        if current and current['issue_type']=='guest_question':
+            generic_handoff = (self.ops.case_store.detail(current['id'])['ticket'] or {}).get('title') == HANDOFF_TITLE
+        if (not case_id or (current and current['issue_type']=='voice_call') or generic_handoff) and kind=='auto' and HANDOFF.search(text) and self.ops._booking(call_id):
+            # This is the safety net when the phone model omits handoff_guest_question, or when
+            # search_knowledge already opened a generic ticket. Use the latest caller request,
+            # which Operations turns into a short issue title without inventing facts.
+            request=next((line for speaker,line in reversed(call['turns']) if speaker=='guest'),'')
+            handed=self.ops.handoff_question(call_id,request)
             if handed.get('ok'):
                 case_id=handed['case']['id']; auto_started=True
                 current=self.ops.case_store.get_case(case_id)

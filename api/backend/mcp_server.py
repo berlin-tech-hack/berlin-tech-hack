@@ -134,7 +134,7 @@ def search_knowledge(query: str, ctx: Context) -> dict:
 @server.tool()
 @telemetry.traced
 def handoff_guest_question(request: str, ctx: Context) -> dict:
-    """Open a normal-priority Guest Communication ticket when a verified request has no reviewed playbook or requires a human action, such as changing a booking or deciding compensation. Never use it before verification. request: what the guest wants, in under ten words, as a colleague would title it, e.g. 'Money back for a day without hot water'. No codes or passwords."""
+    """Open or update a normal-priority Guest Communication ticket when a verified request has no reviewed playbook or requires a human action. Never use it before verification. request: a factual 3–7 word issue title a colleague can scan, e.g. 'Bathroom plumbing issue' or 'Parking space request'; never copy the greeting or full caller sentence. No codes or passwords."""
     with lock: result=ops.handoff_question(access(ctx),request)
     log.info('handoff_guest_question ok=%s created=%s',result.get('ok'),result.get('created')); return result
 

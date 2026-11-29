@@ -170,12 +170,15 @@ class VoiceTests(unittest.TestCase):
 
     def test_human_follow_up_language_opens_catch_all_when_llm_skips_the_tool(self):
         store,ops,voice=self.make()
-        voice.turn(CALL,'guest','Can you arrange something unusual for the apartment?')
+        voice.turn(CALL,'guest',"Hello, I'm having an issue with the bathroom.")
         self.assertTrue(ops.verify(CALL,'123','Müller')['ok'])
+        # A no-match knowledge lookup can open the ticket before the model gives it a useful title.
+        self.assertEqual(ops.handoff_question(CALL)['ticket']['title'],'Answer the guest question')
         result=voice.turn(CALL,'assistant','I cannot safely answer that. Human support will follow up.')
         case=store.get_case(result['case_id']); ticket=store.detail(case['id'])['ticket']
         self.assertTrue(result['auto_started'])
         self.assertEqual((case['issue_type'],case['status']),('guest_question','escalated'))
         self.assertEqual((ticket['team'],ticket['priority']),('guest_communication','normal'))
+        self.assertEqual(ticket['title'],'Bathroom issue')
 
 if __name__=='__main__': unittest.main()
