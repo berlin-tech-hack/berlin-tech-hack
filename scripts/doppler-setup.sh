@@ -195,8 +195,8 @@ ENV_FILE=/dev/null
 
 command -v doppler >/dev/null 2>&1 || { warn "Install the Doppler CLI first: brew install dopplerhq/cli/doppler"; exit 1; }
 
-# in_doppler NAME: whether the shared config already holds a value for NAME.
-in_doppler() { doppler secrets get "$1" --plain -p "$PROJECT" -c "$CONFIG" >/dev/null 2>&1; }
+# in_doppler NAME: whether the shared config already holds a value for NAME. An empty placeholder does not count.
+in_doppler() { [[ -n "$(doppler secrets get "$1" --plain -p "$PROJECT" -c "$CONFIG" 2>/dev/null)" ]]; }
 
 # share NAME "Prompt" [visible]: ask for a value and store it in Doppler. Enter skips, keeping what is there.
 share() {
