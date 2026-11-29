@@ -36,12 +36,12 @@ export function CaseScreen(props: {
   readonly onReply: SendReply | null
 }) {
   return (
-    // The card itself does not scroll, so the close button stays in its corner while the case scrolls inside.
-    <article className="animate-case-open relative h-full overflow-hidden rounded-card bg-card ring-1 ring-border">
+    // The card itself does not scroll, so the close button stays in its corner while the columns scroll inside.
+    <article className="animate-case-open @container relative h-full overflow-hidden rounded-card bg-card ring-1 ring-border">
       <Button size="icon-sm" variant="ghost" className="absolute end-3 top-3 z-10 bg-card" aria-label="Back to the board" onClick={props.onBoard}>
         <XIcon />
       </Button>
-      <div className="flex h-full flex-col overflow-auto px-10 pt-8">
+      <div className="h-full overflow-auto @3xl:overflow-hidden">
         <CaseView c={props.c} related={props.related} teams={props.teams} now={props.now} completedAt={props.completedAt} decision={props.decision} onDecide={props.onDecide} onUndo={props.onUndo} onTick={props.onTick} onReply={props.onReply} />
       </div>
     </article>

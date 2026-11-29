@@ -1,9 +1,7 @@
 import { cn } from "cn"
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
 
 import { guestNames, type Case } from "@/domain/case"
-
-import { RulePill } from "./rule-pill"
 
 function Pairs({ rows }: { readonly rows: ReadonlyArray<readonly [string, string]> }) {
   return (
@@ -37,7 +35,7 @@ function bookingRows(c: Case): ReadonlyArray<readonly [string, string]> {
 function Why({ c }: { readonly c: Case }) {
   const { why, steps, rule, sources } = c.reasoning
   return (
-    <div className="space-y-2 text-sm">
+    <div className="space-y-3 text-sm">
       <p>{why}</p>
       {steps.length > 0 && (
         <ol className="list-decimal space-y-1 ps-5">
@@ -45,6 +43,18 @@ function Why({ c }: { readonly c: Case }) {
             <li key={step}>{step}</li>
           ))}
         </ol>
+      )}
+      {c.evidence.map((evidence) => (
+        <Pairs key={evidence.ruleId + evidence.title} rows={evidence.facts} />
+      ))}
+      {c.changes.length > 0 && (
+        <ul className="space-y-1">
+          {c.changes.toReversed().map((change, index) => (
+            <li key={`${change.ruleId}:${change.at}:${index}`}>
+              <span className="text-muted-foreground tabular-nums">{change.at}</span> {change.text}
+            </li>
+          ))}
+        </ul>
       )}
       {rule && <p className="text-muted-foreground">Rule: {rule}</p>}
       {sources.length > 0 && <p className="text-xs text-muted-foreground">Based on: {sources.join(" · ")}</p>}
@@ -65,53 +75,43 @@ function Related({ cases }: { readonly cases: ReadonlyArray<Case> }) {
   )
 }
 
-function Section(props: { readonly title: string; readonly children: ReactNode }) {
-  return (
-    <section>
-      <h3 className="label-mono mb-3">{props.title}</h3>
-      {props.children}
-    </section>
-  )
-}
+type Open = "why" | "booking" | "related"
 
 /**
- * What staff look up now and then: the booking and other cases in the same flat, open and labelled,
- * and why the AI suggests the step behind one quiet link.
+ * What staff look up now and then, each behind one quiet link: why the AI suggests the step,
+ * the booking and flat, and other cases linked to this one.
  *
  * @param props.c - The case.
- * @param props.related - The other open cases in the same flat.
+ * @param props.related - The other open cases in the same flat or building.
  */
 export function Details(props: { readonly c: Case; readonly related: ReadonlyArray<Case> }) {
-  const [why, setWhy] = useState(false)
+  const [open, setOpen] = useState<Open | null>(null)
+  const links: ReadonlyArray<readonly [Open, string]> = [
+    ["why", "Why?"],
+    ["booking", "Booking and flat"],
+    ...(props.related.length > 0 ? ([["related", `Linked cases (${props.related.length})`]] as const) : []),
+  ]
   return (
-    <div className="space-y-8">
-      <Section title="Booking and flat">
-        <Pairs rows={bookingRows(props.c)} />
-      </Section>
-      {props.c.evidence.map((evidence) => (
-        <Section key={evidence.ruleId + evidence.title} title="Found in the data">
-          <div className="mb-2">
-            <RulePill id={evidence.ruleId} />
-          </div>
-          <Pairs rows={evidence.facts} />
-        </Section>
-      ))}
-      {props.related.length > 0 && (
-        // Rules link cases across a building too, so these are not always in the same flat.
-        <Section title="Linked cases">
-          <Related cases={props.related} />
-        </Section>
-      )}
-      <div className="text-sm">
-        <button aria-expanded={why} className={cn("underline-offset-4 hover:underline", !why && "text-muted-foreground")} onClick={() => setWhy(!why)}>
-          Why?
-        </button>
-        {why && (
-          <div className="mt-4">
-            <Why c={props.c} />
-          </div>
-        )}
+    <div>
+      <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+        {links.map(([id, label]) => (
+          <button
+            key={id}
+            aria-expanded={open === id}
+            className={cn("underline-offset-4 hover:underline", open !== id && "text-muted-foreground")}
+            onClick={() => setOpen(open === id ? null : id)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
+      {open && (
+        <div className="mt-4 max-w-prose">
+          {open === "why" && <Why c={props.c} />}
+          {open === "booking" && <Pairs rows={bookingRows(props.c)} />}
+          {open === "related" && <Related cases={props.related} />}
+        </div>
+      )}
     </div>
   )
 }

@@ -1,5 +1,7 @@
-import { useState } from "react"
+import { useCallback } from "react"
 
+import { loadCopilot } from "@/api/copilot"
+import { usePolled } from "@/api/use-polled"
 import { DueMark } from "@/board/due-mark"
 import { guestNames, lastWords, type Case, type TeamKey } from "@/domain/case"
 import type { ClockMinutes } from "@/domain/clock"
@@ -8,11 +10,9 @@ import * as Due from "@/domain/due"
 import { LANE_NAMES } from "@/domain/lane"
 
 import { Activity } from "./activity"
-import { Changes } from "./changes"
-import { CopilotPanel } from "./copilot"
 import { DecisionBlock } from "./decision-block"
 import { Details } from "./details"
-import { ReplyDock, type Picked, type SendReply } from "./reply-dock"
+import { ReplyDock, type SendReply } from "./reply-dock"
 import { Todos } from "./todos"
 
 function whoseMove(c: Case, teams: Record<TeamKey, string>, decision: Decision | null): string {
@@ -33,13 +33,13 @@ function flags(c: Case): ReadonlyArray<readonly [string, string]> {
 }
 
 /**
- * An opened case: the guest's words and the decision in a wide column with the conversation under them,
- * the to-dos and booking in a narrow rail, and the reply pinned to the bottom.
+ * An opened case: the case and its decision on the left, the conversation on the right with the reply on top.
  *
  * @param props.c - The case, including any events that have happened since the snapshot.
  * @param props.related - The other open cases in the same flat.
  * @param props.teams - The teams' full names.
  * @param props.now - The current time on the snapshot day.
+ * @param props.completedAt - When the case was completed, or null while it is open.
  * @param props.decision - The decision already taken on this case, or null.
  * @param props.onDecide - Called with the decision when the person takes one.
  * @param props.onUndo - Called when the person takes the decision back.
@@ -59,85 +59,72 @@ export function CaseView(props: {
   readonly onReply: SendReply | null
 }) {
   const { c, decision } = props
-  const [picked, setPicked] = useState<Picked | null>(null)
-  const said = lastWords(c)
+  const caseId = c.id
+  // Live cases have no prepared draft; the backend's suggested reply fills that gap and follows the call as it goes.
+  const load = useCallback((signal: AbortSignal) => loadCopilot(caseId, signal), [caseId])
+  const [copilot] = usePolled(load, null)
   const outcome = decision && c.next._tag === "Decision" && c.next.aftermath ? effects(c.next.aftermath, decision) : null
-  // Messages already shown as the guest's words are left out of the activity, so nothing is read twice.
-  const shown = new Set(said.map((s) => s.message))
-  const history = c.messages.filter((m) => !shown.has(m)).toReversed()
+  const draft = outcome?.reply ?? c.draft ?? (copilot?.suggested_reply || null)
   const completed = props.completedAt !== null
   const status = [c.urgency, completed ? null : whoseMove(c, props.teams, decision), c.foundBy === "data" ? "Found by AI" : null].filter(Boolean)
   const liveCall = Due.isLiveCall(c.due)
+  const shown = flags(c)
 
   return (
-    <div className="flex flex-1 flex-col gap-8">
-      <header className="pe-12">
-        {liveCall && (
-          <div className="mb-3 flex w-fit items-center gap-2 rounded-full bg-brand/55 px-3 py-1.5 text-xs font-medium" aria-live="polite">
-            <span className="live-call-dot size-2 rounded-full bg-foreground" aria-hidden="true" />
-            Live call · details update automatically
-          </div>
-        )}
-        {completed && (
-          <div className="mb-3 flex w-fit items-center gap-2 rounded-full bg-brand/55 px-3 py-1.5 text-xs font-medium">
-            <span aria-hidden="true">✓</span>
-            Completed · {props.completedAt}
-          </div>
-        )}
-        <div className="text-xs text-muted-foreground">
-          {c.flat} · {guestNames(c)}
-        </div>
-        <h2 className="mt-1.5 text-2xl leading-tight">{c.title}</h2>
-        <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-          {!completed && <DueMark due={c.due} now={props.now} prefix="Due " />}
-          {status.map((part, index) => (
-            <span key={part} className="flex items-center gap-2">
-              {(!completed || index > 0) && <span className="text-muted-foreground/50">·</span>}
-              {part}
-            </span>
-          ))}
-        </div>
-        <p className="mt-4 max-w-prose leading-relaxed text-foreground/80">{c.summary}</p>
-      </header>
-
-      {flags(c).length > 0 && (
-        <div className="space-y-1 text-sm">
-          {flags(c).map(([label, text]) => (
-            <p key={label + text}>
-              <span className="font-medium">{label}.</span> {text}
-            </p>
-          ))}
-        </div>
-      )}
-
-      <div className="@container">
-        <div className="grid items-start gap-10 @2xl:grid-cols-[minmax(0,1fr)_17rem]">
-          <div className="space-y-8">
-            <div className="space-y-5">
-              {said.map(({ guest, message }) => (
-                <div key={guest.name}>
-                  <div className="mb-1.5 text-xs text-muted-foreground">
-                    {[guest.first, message.at, guest.language !== "English" && `in ${guest.language}`, guest.waited && `no person has answered for ${guest.waited}`]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </div>
-                  <div className="inline-block max-w-prose rounded-2xl rounded-tl-md bg-muted px-4 py-3 text-sm leading-relaxed">{message.text}</div>
-                </div>
-              ))}
-              {!completed && <DecisionBlock next={c.next} decision={decision} onDecide={props.onDecide} onUndo={props.onUndo} />}
+    <div className="grid @3xl:h-full @3xl:grid-cols-[minmax(0,1fr)_25rem]">
+      <div className="space-y-10 px-10 pt-8 pb-12 @3xl:overflow-auto">
+        <header className="pe-12 @3xl:pe-0">
+          {liveCall && (
+            <div className="mb-3 flex w-fit items-center gap-2 rounded-full bg-brand/55 px-3 py-1.5 text-xs font-medium" aria-live="polite">
+              <span className="live-call-dot size-2 rounded-full bg-foreground" aria-hidden="true" />
+              Live call · details update automatically
             </div>
-            <Changes changes={c.changes} />
-            <Activity messages={history} justNow={outcome?.activity ?? null} />
+          )}
+          {completed && (
+            <div className="mb-3 flex w-fit items-center gap-2 rounded-full bg-brand/55 px-3 py-1.5 text-xs font-medium">
+              <span aria-hidden="true">✓</span>
+              Completed · {props.completedAt}
+            </div>
+          )}
+          <div className="text-xs text-muted-foreground">
+            {c.flat} · {guestNames(c)}
           </div>
-          <div className="space-y-8">
-            {!completed && <CopilotPanel caseId={c.id} teams={props.teams} onUse={(text) => setPicked((p) => ({ text, n: (p?.n ?? 0) + 1 }))} />}
-            <Todos tasks={tasksAfter(c, decision)} teams={props.teams} onTick={props.onTick} />
-            <Details c={c} related={props.related} />
+          <h2 className="mt-1.5 text-2xl leading-tight">{c.title}</h2>
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+            {!completed && <DueMark due={c.due} now={props.now} prefix="Due " />}
+            {status.map((part, index) => (
+              <span key={part} className="flex items-center gap-2">
+                {(!completed || index > 0) && <span className="text-muted-foreground/50">·</span>}
+                {part}
+              </span>
+            ))}
           </div>
-        </div>
+          <p className="mt-4 max-w-prose leading-relaxed text-foreground/80">{c.summary}</p>
+          {shown.length > 0 && (
+            <div className="mt-4 max-w-prose space-y-1 text-sm">
+              {shown.map(([label, text]) => (
+                <p key={label + text}>
+                  <span className="font-medium">{label}.</span> {text}
+                </p>
+              ))}
+            </div>
+          )}
+        </header>
+
+        {!completed && (
+          <div className="border-t pt-8">
+            <DecisionBlock next={c.next} decision={decision} onDecide={props.onDecide} onUndo={props.onUndo} />
+          </div>
+        )}
+        <Todos tasks={tasksAfter(c, decision)} teams={props.teams} onTick={props.onTick} />
+        <Details c={c} related={props.related} />
       </div>
 
-      {!completed && <ReplyDock guests={c.guests} draft={outcome?.reply ?? c.draft} picked={picked} onSend={props.onReply} />}
+      {/* The top padding leaves room for the close button, which sits over this column's corner. */}
+      <aside className="space-y-6 border-t bg-canvas/50 px-7 pt-14 pb-8 @3xl:overflow-auto @3xl:border-t-0 @3xl:border-s">
+        {!completed && <ReplyDock guests={c.guests} draft={draft} onSend={props.onReply} />}
+        <Activity messages={c.messages} lastWords={lastWords(c)} justNow={outcome?.activity ?? null} />
+      </aside>
     </div>
   )
 }
