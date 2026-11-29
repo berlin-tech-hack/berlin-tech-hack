@@ -19,7 +19,7 @@ from config import BOARD_SNAPSHOT, CASE_DB, DATA, db, required
 from operations import Operations
 from repository import Repository
 from staff_http import allowed_origins, foreign_origin, json_object
-from voice import Voice
+from voice import Voice, browser_call
 
 logging.basicConfig(level=logging.INFO)
 log=logging.getLogger('arbio-mcp')
@@ -255,6 +255,12 @@ def call_turn(request,body):
     if len(call_id)!=32 or any(c not in '0123456789abcdef' for c in call_id):
         return {'ok':False,'error':'Missing or invalid call identifier.','code':'invalid_request'}
     return voice.turn(call_id,body.get('role'),body.get('text'))
+
+@staff_route('/api/voice/token',method='POST')
+def voice_token(request,body):
+    url,key,secret=(os.getenv(name,'').strip() for name in ('LIVEKIT_URL','LIVEKIT_API_KEY','LIVEKIT_API_SECRET'))
+    if not (url and key and secret): return {'ok':False,'error':'Voice calls are not set up on this backend.','code':'voice_unconfigured'}
+    return browser_call(ops,body.get('reservation_id'),url,key,secret,os.getenv('AGENT_NAME') or 'arbio-python-agent')
 
 @staff_route('/api/cases/{case_id}/reply',method='POST')
 def case_reply(request,body):
