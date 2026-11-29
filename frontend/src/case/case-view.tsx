@@ -38,6 +38,7 @@ function flags(c: Case): ReadonlyArray<readonly [string, string]> {
  * @param props.decision - The decision already taken on this case, or null.
  * @param props.onDecide - Called with the decision when the person takes one.
  * @param props.onUndo - Called when the person takes the decision back.
+ * @param props.onTick - Saves a task as done or open again, or null when ticks are not saved.
  */
 export function CaseView(props: {
   readonly c: Case
@@ -47,6 +48,7 @@ export function CaseView(props: {
   readonly decision: Decision | null
   readonly onDecide: (decision: Decision) => void
   readonly onUndo: () => void
+  readonly onTick: ((taskId: string, done: boolean) => void) | null
 }) {
   const { c, decision } = props
   const said = lastWords(c)
@@ -104,7 +106,7 @@ export function CaseView(props: {
             <Activity messages={history} justNow={outcome?.activity ?? null} />
           </div>
           <div className="space-y-8">
-            <Todos tasks={tasksAfter(c, decision)} teams={props.teams} />
+            <Todos tasks={tasksAfter(c, decision)} teams={props.teams} onTick={props.onTick} />
             <Details c={c} related={props.related} />
           </div>
         </div>

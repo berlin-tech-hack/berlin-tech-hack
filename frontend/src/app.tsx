@@ -1,5 +1,6 @@
 import { useMemo, useReducer } from "react"
 
+import { decideCase, loadBoard, tickTask } from "./api/board"
 import { advanceCase, loadCases } from "./api/cases"
 import { loadHandled, mergeHandled } from "./api/handled"
 import { usePolled } from "./api/use-polled"
@@ -20,10 +21,14 @@ const NOTHING_HANDLED: ReadonlyArray<Handled> = []
 /**
  * The whole app: Arbio's sidebar, the board or an opened case, and the bar that replays the day.
  *
- * @param props.snapshot - The cases at the snapshot moment and what the day still brings.
+ * @param props.snapshot - The bundled cases and day, shown until the backend's board arrives and kept when it never does.
  */
-export function App({ snapshot }: { readonly snapshot: Snapshot }) {
+export function App({ snapshot: bundled }: { readonly snapshot: Snapshot }) {
   const [state, dispatch] = useReducer(reduce, initial)
+  const [board, refreshBoard] = usePolled(loadBoard, { snapshot: bundled, decisions: {}, saved: false })
+  const snapshot = board.snapshot
+  // Without the backend a decision still works, but only in this tab.
+  const decisions = board.saved ? board.decisions : state.decisions
   const [liveHandled, refreshHandled] = usePolled(loadHandled, NOTHING_HANDLED)
   const [liveCases, refreshCases] = usePolled(loadCases, NO_CASES)
   const handled = useMemo(() => mergeHandled(snapshot.handled, liveHandled), [snapshot.handled, liveHandled])
@@ -37,6 +42,7 @@ export function App({ snapshot }: { readonly snapshot: Snapshot }) {
   const landed = state.applied > 0 ? (snapshot.events[state.applied - 1]?.caseId ?? null) : null
   const opened = state.view._tag === "Case" ? state.view : null
   const openCase = opened ? cases.find((c) => c.id === opened.id) : undefined
+  const openIsLive = openCase ? liveCases.some((c) => c.id === openCase.id) : false
 
   return (
     <div className="flex h-dvh">
@@ -60,17 +66,33 @@ export function App({ snapshot }: { readonly snapshot: Snapshot }) {
               related={cases.filter((c) => openCase.relatedIds.includes(c.id))}
               teams={snapshot.teams}
               now={now}
-              decision={state.decisions[openCase.id] ?? null}
+              decision={decisions[openCase.id] ?? null}
               onBoard={() => dispatch({ _tag: "BoardOpened" })}
               onDecide={(decision) => {
-                // A live case's step is saved on the backend; a scripted snapshot case only changes this screen.
-                if (!liveCases.some((c) => c.id === openCase.id)) return dispatch({ _tag: "Decided", id: openCase.id, decision })
-                void advanceCase(openCase.id, state.seat.person).finally(() => {
-                  refreshCases()
-                  refreshHandled()
-                })
+                // A live case's step moves its ticket on the backend; a board case saves the decision itself.
+                if (openIsLive) {
+                  void advanceCase(openCase.id, state.seat.person).finally(() => {
+                    refreshCases()
+                    refreshHandled()
+                  })
+                  return
+                }
+                if (!board.saved) return dispatch({ _tag: "Decided", id: openCase.id, decision })
+                void decideCase(openCase.id, decision, state.seat.person).finally(refreshBoard)
               }}
-              onUndo={() => dispatch({ _tag: "DecisionUndone", id: openCase.id })}
+              onUndo={() => {
+                if (openIsLive || !board.saved) return dispatch({ _tag: "DecisionUndone", id: openCase.id })
+                void decideCase(openCase.id, null, state.seat.person).finally(refreshBoard)
+              }}
+              onTick={
+                board.saved && !openIsLive
+                  ? (taskId, done) => {
+                      // Written like the scripted ticks, "Lena, 09:04", on the replayed day's clock.
+                      const by = done ? `${state.seat.person.split(" ")[0]}, ${Clock.format(now)}` : null
+                      void tickTask(openCase.id, taskId, done ? "done" : "open", by).finally(refreshBoard)
+                    }
+                  : null
+              }
             />
           ) : (
             <Board
@@ -79,7 +101,7 @@ export function App({ snapshot }: { readonly snapshot: Snapshot }) {
               teams={snapshot.teams}
               now={now}
               day={`${snapshot.day} · ${Clock.format(now)}`}
-              decisions={state.decisions}
+              decisions={decisions}
               handled={handled}
               watching={snapshot.watching}
               landed={landed ? { caseId: landed, step: state.applied } : null}

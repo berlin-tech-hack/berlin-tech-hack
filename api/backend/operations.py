@@ -452,6 +452,17 @@ class Operations:
             return err(str(exc),code=exc.code)
         return self.staff_case(case_id,timezone_name)
 
+    def add_case_message(self,case_id,who,kind,text,timezone_name='Europe/Berlin',event_type='message'):
+        """Append a call turn or a staff reply to a live case. Local staff UI and voice worker only; not an MCP tool."""
+        if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')
+        case_id=str(case_id or '').strip()
+        try:
+            # Only call turns prove the call is still going; a staff reply must not hide a dropped call.
+            self.case_store.add_message(case_id,event_type,{'who':who,'kind':kind,'text':text},touch=kind!='staff')
+        except CaseStoreError as exc:
+            return err(str(exc),code=exc.code)
+        return self.staff_case(case_id,timezone_name)
+
     def handled_today(self,day=None,timezone_name='Europe/Berlin'):
         if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')
         try:

@@ -112,6 +112,7 @@ export function toCase(live: LiveCase): Case {
       live.holder === "person"
         ? [
             {
+              id: null,
               team,
               text: live.next_action,
               state: "open",

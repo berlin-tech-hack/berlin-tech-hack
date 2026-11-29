@@ -46,6 +46,7 @@ export function tasksAfter(c: Case, decision: Decision | null): ReadonlyArray<Ta
     task.text === aftermath.completes ? { ...task, state: "done" as const, by: "you, just now" } : task,
   )
   const followUp: Task = {
+    id: null,
     team: aftermath.team,
     text: effects(aftermath, decision).task,
     state: "open",

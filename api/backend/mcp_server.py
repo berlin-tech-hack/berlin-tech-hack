@@ -5,26 +5,27 @@ import secrets
 from threading import RLock
 from mcp.server.fastmcp import FastMCP, Context
 from starlette.requests import Request
+from zoneinfo import ZoneInfo
 from starlette.responses import JSONResponse, Response
+from board import BoardStore, KINDS, ids_resolver, person
 from case_store import CaseStore
-from config import CASE_DB, DATA, db, required
+from config import BOARD_SNAPSHOT, CASE_DB, DATA, db, required
 from operations import Operations
 from repository import Repository
+from staff_http import allowed_origins, foreign_origin, json_object
 
 logging.basicConfig(level=logging.INFO)
 log=logging.getLogger('arbio-mcp')
 server=FastMCP('Arbio Guest Operations',host='127.0.0.1',port=int(os.getenv('MCP_PORT','8000')),stateless_http=True,json_response=True)
 ops=None
+board=None
 lock=RLock()
 
 
 def browser_headers(request):
     origin=request.headers.get('origin','')
-    allowed={value.strip() for value in os.getenv(
-        'ARBIO_UI_ORIGINS','http://127.0.0.1:5173,http://localhost:5173'
-    ).split(',') if value.strip()}
     headers={'Cache-Control':'no-store'}
-    if origin in allowed:
+    if origin in allowed_origins():
         headers.update({
             'Access-Control-Allow-Origin':origin,
             'Access-Control-Allow-Methods':'GET, POST, OPTIONS',
@@ -144,9 +145,13 @@ def staff_route(path,method='GET'):
             client_host=request.client.host if request.client else ''
             if client_host not in ('127.0.0.1','::1','::ffff:127.0.0.1','localhost','testclient'):
                 return JSONResponse({'ok':False,'error':'Local UI access only.'},status_code=403,headers=headers)
-            body=await request.json() if method=='POST' else None
+            if foreign_origin(request.method,request.headers.get('origin','')):
+                return JSONResponse({'ok':False,'error':'Cross-site request refused.'},status_code=403,headers=headers)
+            body=json_object(await request.body()) if method=='POST' else None
+            if method=='POST' and body is None:
+                return JSONResponse({'ok':False,'error':'The body must be a JSON object.','code':'invalid_json'},status_code=400,headers=headers)
             with lock: result=read(request) if body is None else read(request,body)
-            status=200 if result.get('ok') else 404 if result.get('code')=='case_not_found' else 400
+            status=200 if result.get('ok') else 404 if result.get('code') in ('case_not_found','task_not_found') else 400
             return JSONResponse(result,status_code=status,headers=headers)
         return route
     return register
@@ -167,13 +172,48 @@ def case_feed(request):
 def case_advance(request,body):
     return ops.advance_staff_case(request.path_params['case_id'],body.get('by'),timezone_name())
 
+def message_text(value):
+    text=str(value or '').strip()
+    return text[:4000] if text else None
+
+@staff_route('/api/board')
+def board_feed(request):
+    return board.board(ZoneInfo(timezone_name()))
+
+@staff_route('/api/cases/{case_id}/tasks/{task_id}',method='POST')
+def task_tick(request,body):
+    return board.tick_task(request.path_params['case_id'],request.path_params['task_id'],body.get('state'),body.get('by'))
+
+@staff_route('/api/cases/{case_id}/decisions',method='POST')
+def case_decision(request,body):
+    if 'decision' not in body: return {'ok':False,'error':'decision is required; send null to undo.','code':'invalid_request'}
+    return board.decide(request.path_params['case_id'],body['decision'],body.get('by'))
+
+@staff_route('/api/cases/{case_id}/messages',method='POST')
+def case_message(request,body):
+    case_id,text,kind=request.path_params['case_id'],message_text(body.get('text')),body.get('kind')
+    if not text or kind not in KINDS: return {'ok':False,'error':'Send text and a kind of guest, auto or staff.','code':'invalid_request'}
+    if board.has(case_id): return board.add_message(case_id,person(body.get('who')),kind,text,ZoneInfo(timezone_name()))
+    return ops.add_case_message(case_id,person(body.get('who')),kind,text,timezone_name())
+
+@staff_route('/api/cases/{case_id}/reply',method='POST')
+def case_reply(request,body):
+    case_id,text,by=request.path_params['case_id'],message_text(body.get('text')),person(body.get('by')) or 'Staff'
+    if not text: return {'ok':False,'error':'text is required.','code':'invalid_request'}
+    if board.has(case_id): return board.reply(case_id,text,by,ZoneInfo(timezone_name()))
+    return ops.add_case_message(case_id,by,'staff',text,timezone_name(),event_type='reply_sent')
+
 if __name__=='__main__':
     required('MCP_API_TOKEN')
     # Read the imported metadata from disk; ingestion and MCP must use same snapshot.
     snapshot=json.loads((DATA/'_meta.json').read_text())['snapshotAt']
     client=db()
     store=CaseStore(CASE_DB)
-    ops=Operations(Repository(client),snapshot,store)
+    repo=Repository(client)
+    ops=Operations(repo,snapshot,store)
+    board=BoardStore(CASE_DB)
+    seeded=board.seed(BOARD_SNAPSHOT,ids_resolver(repo),log)
+    log.info('Board: %s',f'seeded {seeded} cases from {BOARD_SNAPSHOT}' if seeded else 'cases already stored')
     log.info('Starting MCP at http://127.0.0.1:%s/mcp (snapshot %s, cases %s)',os.getenv('MCP_PORT','8000'),snapshot,CASE_DB)
     try: server.run(transport='streamable-http')
     finally: client.close()

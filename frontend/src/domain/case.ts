@@ -14,6 +14,8 @@ export type Urgency = "Urgent" | "High" | "Medium" | "Low"
 
 /** One piece of work on a case, owned by a team. */
 export type Task = {
+  /** The backend's id for the task, or null when the backend does not keep it, so it cannot be ticked there. */
+  readonly id: string | null
   readonly team: TeamKey
   readonly text: string
   readonly state: "open" | "done"
