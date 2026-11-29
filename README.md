@@ -1,5 +1,9 @@
 # Arbio: from guest problem to fixed
 
+**Live demo: [arbio.fabiogaliano.com](https://arbio.fabiogaliano.com)**
+
+> The site sits behind a Cloudflare Access sign-in page, but the access policy lets anyone in. Sign in when it asks and you reach the board. Every push to `main` deploys it ([deploy.yml](.github/workflows/deploy.yml)).
+
 A guest calls at 23:00: the Wi-Fi is down. The agent checks the booking, walks them through the router, and texts them the password. The case is closed before anyone on staff sees it.
 
 Built at Berlin Tech Hack for Arbio, a holiday-apartment operator whose staff answer the same guest problems all day and find building-wide faults late. Three layers take a problem from the first call to a closed ticket:
@@ -39,7 +43,7 @@ Voice agent, environment variables and tests are covered in [docs/setup.md](docs
 
 ## Try the demo
 
-1. Open the board. Pick **Guest beside the board** in the sidebar to see the guest's phone next to the staff view.
+1. Open the board, either on [arbio.fabiogaliano.com](https://arbio.fabiogaliano.com) or locally. Pick **Guest beside the board** in the sidebar to see the guest's phone next to the staff view.
 2. In the guest thread, pick a stay and ask for the Wi-Fi password. The case closes on its own and shows up under **Done today**.
 3. Report something the agent can't fix. A live case opens on the board, and the copilot already has the facts and a draft reply.
 4. Click **Next** on the Replay bar. A scripted event arrives, and a rule changes the ticket's scope, urgency and tasks, with its rule id shown.
