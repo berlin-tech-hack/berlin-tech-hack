@@ -12,11 +12,14 @@ from voice import Voice
 CALL='a'*32
 
 class VoiceTests(unittest.TestCase):
-    def test_spoken_turns_wait_for_the_case_and_land_in_order_without_credentials(self):
+    def make(self):
         temp=tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         store=CaseStore(Path(temp.name)/'cases.sqlite3')
         ops=Operations(FakeRepository(),'2026-11-28T10:00:00+01:00',store)
-        voice=Voice(ops,'Europe/Berlin')
+        return store,ops,Voice(ops,'Europe/Berlin')
+
+    def test_spoken_turns_wait_for_the_case_and_land_in_order_without_credentials(self):
+        store,ops,voice=self.make()
         self.assertEqual(voice.turn(CALL,'guest','My Wi-Fi is down, booking 123, Müller.')['posted'],0)
         self.assertTrue(ops.verify(CALL,'123','Müller')['ok'])
         case_id=ops.start_case(CALL,'wifi')['case']['id']
@@ -30,5 +33,24 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual([line['who'] for line in lines][-4:],['A','AI agent','AI agent','AI agent'])
         self.assertTrue(lines[-4]['text'].startswith('My Wi-Fi is down'))
         self.assertIn('demo-net',lines[-3]['text'])
+
+    def test_verified_supported_problem_opens_live_case_even_without_llm_tool_call(self):
+        store,ops,voice=self.make()
+        self.assertEqual(voice.turn(CALL,'guest','My Wi-Fi is not working on any device.')['posted'],0)
+        self.assertTrue(ops.verify(CALL,'123','Müller')['ok'])
+        result=voice.turn(CALL,'assistant','I will help you check it.')
+        self.assertTrue(result['auto_started'])
+        self.assertEqual(result['posted'],2)
+        case=store.get_case(result['case_id'])
+        self.assertEqual((case['issue_type'],case['status']),('wifi','open'))
+        self.assertEqual(ops.staff_cases()['cases'][0]['holder'],'ai')
+
+    def test_credential_question_does_not_open_problem_case(self):
+        store,ops,voice=self.make()
+        voice.turn(CALL,'guest','What is the Wi-Fi password?')
+        self.assertTrue(ops.verify(CALL,'123','Müller')['ok'])
+        result=voice.turn(CALL,'assistant','I can retrieve that for you.')
+        self.assertNotIn('case_id',result)
+        self.assertEqual(store.active_cases(),[])
 
 if __name__=='__main__': unittest.main()

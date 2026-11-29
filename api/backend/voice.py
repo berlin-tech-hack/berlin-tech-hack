@@ -3,12 +3,33 @@
 The guest speaks before verification, so a call has no case yet; its turns wait here until
 start_support_case gives the call one, then land in the order they were said.
 """
+import logging
 import re
 
 from chat import booking_secrets
 from copilot import HIDDEN, scrub
 
 KINDS = {'guest': 'guest', 'assistant': 'auto'}
+log = logging.getLogger('arbio-voice')
+
+# Do not depend on the LLM remembering to open the workflow.  The phone transcript
+# arrives independently from MCP tool calls, so a plainly reported supported
+# problem can deterministically create the case the board and transcript need.
+FAILURE = r"(?:not work(?:ing)?|(?:doesn|isn)['’]?t work(?:ing)?|won['’]?t (?:connect|enter|open|unlock)|can(?:not|'t) (?:use|connect|enter|open|unlock)|unable to (?:use|connect|enter|open|unlock)|down|offline|broken|problem|issue|missing|no\s+)"
+ISSUES = (
+    ('noise', re.compile(r'\b(?:noise|noisy|loud|neighbou?r|construction noise|lärm|laut)\b', re.I)),
+    ('cleaning', re.compile(r'\b(?:dirty|unclean|not cleaned|cleaning|mould|mold|pest|cockroach|bedbugs?|towels? missing|bedding missing|schmutzig)\b', re.I)),
+    ('access', re.compile(r"\b(?:locked out|lockout|key missing|keypad|smart ?lock|door code|entry code|door|lock|key|tür|schloss|schlüssel)\b.{0,60}" + FAILURE, re.I)),
+    ('heating', re.compile(r"\b(?:heating|heat|hot water|boiler|radiator|thermostat|heizung|warmwasser)\b.{0,60}" + FAILURE + r'|\b(?:no heating|no heat|no hot water|cold apartment|heizung kalt)\b', re.I)),
+    ('wifi', re.compile(r"\b(?:wi-?fi|wifi|internet|wlan|router|network)\b.{0,60}" + FAILURE + r'|\b(?:no internet|kein internet|wlan geht nicht)\b', re.I)),
+    ('broken_item', re.compile(r"\b(?:kettle|appliance|fridge|oven|dishwasher|washing machine|furniture|bed|shower|toilet|sink|amenity|item)\b.{0,60}" + FAILURE + r'|\b(?:broken|damaged|kaputt)\b.{0,40}\b(?:kettle|appliance|fridge|oven|dishwasher|furniture|bed|shower|toilet|sink|item)\b', re.I)),
+)
+
+
+def reported_issue(turns):
+    """Return one unambiguous supported issue from the caller's own words."""
+    text = ' '.join(line for kind, line in turns if kind == 'guest')[-6000:]
+    return next((issue for issue, pattern in ISSUES if pattern.search(text)), None)
 
 
 def spelled(secret):
@@ -30,6 +51,15 @@ class Voice:
         call['turns'].append((kind, text))
         # A second issue on the same call opens another case; turns from then on belong to it.
         case_id = self.ops.call_cases.get(call_id)
+        auto_started = False
+        if not case_id:
+            issue = reported_issue(call['turns'])
+            if issue:
+                started = self.ops.start_case(call_id, issue)
+                if started.get('ok'):
+                    case_id = started['case']['id']
+                    auto_started = True
+                    log.info('Opened %s case from verified call transcript', issue)
         if not case_id:
             return {'ok': True, 'posted': 0, 'held': len(call['turns'])}
         case = self.ops.case_store.get_case(case_id)
@@ -44,4 +74,4 @@ class Voice:
             if not result.get('ok'):
                 return result
             call['posted'] += 1; posted += 1
-        return {'ok': True, 'case_id': case_id, 'posted': posted}
+        return {'ok': True, 'case_id': case_id, 'posted': posted, 'auto_started': auto_started}
