@@ -16,10 +16,11 @@ from board import BoardStore, KINDS, ids_resolver, person
 from case_store import CaseStore
 from chat import Chat
 from config import BOARD_SNAPSHOT, CASE_DB, DATA, db, required
+from incidents import KnownIncidents
 from operations import Operations
 from repository import Repository
 from staff_http import allowed_origins, foreign_origin, json_object
-from voice import Voice
+from voice import Voice, browser_call
 
 logging.basicConfig(level=logging.INFO)
 log=logging.getLogger('arbio-mcp')
@@ -88,7 +89,7 @@ def get_wifi_credentials(ctx: Context) -> dict:
     call_id=access(ctx)
     with lock:
         result=ops.wifi_credentials(call_id)
-        if result.get('ok'): ops.mark_answer_pending(call_id)
+        if result.get('ok'): ops.mark_answer_pending(call_id,'Wi-Fi details given on the guest call')
     log.info('get_wifi_credentials ok=%s',result.get('ok')); return result
 
 @server.tool()
@@ -132,9 +133,9 @@ def search_knowledge(query: str, ctx: Context) -> dict:
 
 @server.tool()
 @telemetry.traced
-def handoff_guest_question(ctx: Context) -> dict:
-    """Open a normal-priority Guest Communication ticket when a verified request has no reviewed playbook or requires a human action, such as changing a booking. Never use it before verification."""
-    with lock: result=ops.handoff_question(access(ctx))
+def handoff_guest_question(request: str, ctx: Context) -> dict:
+    """Open a normal-priority Guest Communication ticket when a verified request has no reviewed playbook or requires a human action, such as changing a booking or deciding compensation. Never use it before verification. request: what the guest wants, in under ten words, as a colleague would title it, e.g. 'Money back for a day without hot water'. No codes or passwords."""
+    with lock: result=ops.handoff_question(access(ctx),request)
     log.info('handoff_guest_question ok=%s created=%s',result.get('ok'),result.get('created')); return result
 
 @server.tool()
@@ -292,6 +293,12 @@ def call_turn(request,body):
         return {'ok':False,'error':'Missing or invalid call identifier.','code':'invalid_request'}
     return voice.turn(call_id,body.get('role'),body.get('text'))
 
+@staff_route('/api/voice/token',method='POST')
+def voice_token(request,body):
+    url,key,secret=(os.getenv(name,'').strip() for name in ('LIVEKIT_URL','LIVEKIT_API_KEY','LIVEKIT_API_SECRET'))
+    if not (url and key and secret): return {'ok':False,'error':'Voice calls are not set up on this backend.','code':'voice_unconfigured'}
+    return browser_call(ops,body.get('reservation_id'),url,key,secret,os.getenv('AGENT_NAME') or 'arbio-python-agent')
+
 @staff_route('/api/calls/{call_id}/end',method='POST')
 def call_end(request,body):
     call_id=request.path_params['call_id']
@@ -323,6 +330,10 @@ def board_event(request,body):
 
 @staff_route('/api/replay/reset',method='POST',locked=False)
 def replay_reset(request,body):
+    # A second take of the demo must not resume the first take's call or chat, so the day's live cases go with the board.
+    with lock:
+        store.clear(); chat.threads.clear(); voice.calls.clear()
+        for kept in (ops.call_cases,ops.pending_answers,ops.incidents_told): kept.clear()
     return replay.reset()
 
 def report(traces):
@@ -342,6 +353,7 @@ if __name__=='__main__':
     ops=Operations(repo,snapshot,store)
     board=BoardStore(CASE_DB)
     seeded=board.seed(BOARD_SNAPSHOT,ids_resolver(repo),log)
+    ops.incidents=KnownIncidents(board,repo,ZoneInfo(timezone_name()))
     log.info('Board: %s',f'seeded {seeded} cases from {BOARD_SNAPSHOT}' if seeded else 'cases already stored')
     # Own clients: the detectors run outside the lock, beside tool calls that use the shared reader.
     reader,staff=db(),db(False)

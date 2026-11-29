@@ -3,11 +3,18 @@
 The guest speaks before verification, so a call has no case yet; its turns wait here until
 start_support_case gives the call one, then land in the order they were said.
 """
+import base64
+import hashlib
+import hmac
+import json
 import logging
 import re
+import secrets as token_bytes
+import time
 
 from chat import booking_secrets
 from copilot import HIDDEN, scrub
+from operations import ANSWERED
 
 KINDS = {'guest': 'guest', 'assistant': 'auto'}
 log = logging.getLogger('arbio-voice')
@@ -16,9 +23,10 @@ log = logging.getLogger('arbio-voice')
 # arrives independently from MCP tool calls, so a plainly reported supported
 # problem can deterministically create the case the board and transcript need.
 FAILURE = r"(?:not work(?:ing)?|(?:doesn|isn)['’]?t work(?:ing)?|won['’]?t (?:connect|enter|open|unlock)|can(?:not|'t) (?:use|connect|enter|open|unlock)|unable to (?:use|connect|enter|open|unlock)|down|offline|broken|problem|issue|missing|no\s+)"
+# Each pattern needs a word that says something is wrong: "What time is the cleaning?" is a question, not a complaint.
 ISSUES = (
-    ('noise', re.compile(r'\b(?:noise|noisy|loud|neighbou?r|construction noise|lärm|laut)\b', re.I)),
-    ('cleaning', re.compile(r'\b(?:dirty|unclean|not cleaned|cleaning|mould|mold|pest|cockroach|bedbugs?|towels? missing|bedding missing|schmutzig)\b', re.I)),
+    ('noise', re.compile(r'\b(?:noise|noisy|loud|lärm|laut)\b', re.I)),
+    ('cleaning', re.compile(r'\b(?:dirty|unclean|not cleaned|mould|mold|pest|cockroach|bedbugs?|towels? missing|bedding missing|schmutzig)\b', re.I)),
     ('access', re.compile(r"\b(?:locked out|lockout|key missing|keypad|smart ?lock|door code|entry code|door|lock|key|tür|schloss|schlüssel)\b.{0,60}" + FAILURE, re.I)),
     ('heating', re.compile(r"\b(?:heating|heat|hot water|boiler|radiator|thermostat|heizung|warmwasser)\b.{0,60}" + FAILURE + r'|\b(?:no heating|no heat|no hot water|cold apartment|heizung kalt)\b', re.I)),
     ('wifi', re.compile(r"\b(?:wi-?fi|wifi|internet|wlan|router|network)\b.{0,60}" + FAILURE + r'|\b(?:no internet|kein internet|wlan geht nicht)\b', re.I)),
@@ -92,13 +100,14 @@ class Voice:
                 case_id=handed['case']['id']; auto_started=True
                 current=self.ops.case_store.get_case(case_id)
                 log.info('Opened catch-all case from verified call handoff response')
+        summary=None
         if kind=='auto' and call_id in self.ops.pending_answers:
-            if current and current['status'] in ('open','escalated'):
+            if current and current['status'] in ('open','escalated') and current['issue_type']!='voice_call':
                 self.ops.clear_answer_pending(call_id)
             else:
                 answered=self.ops.record_answered_question(call_id)
                 if answered.get('ok'):
-                    case_id=answered['case']['id']; auto_started=True
+                    case_id=answered['case']['id']; auto_started=True; summary=answered['summary']
                     current=self.ops.case_store.get_case(case_id)
                     log.info('Opened completed-information record from verified call')
         if not case_id:
@@ -117,7 +126,7 @@ class Voice:
             answered = answered or kind == 'auto'
             call['posted'] += 1; posted += 1
         if case['issue_type']=='voice_info' and case['status']=='open' and answered:
-            self.ops.case_store.resolve_case(case_id,'Guest question answered during the call.')
+            self.ops.case_store.resolve_case(case_id,summary or ANSWERED)
             log.info('Recorded answered guest question from call transcript')
         return {'ok': True, 'case_id': case_id, 'posted': posted, 'auto_started': auto_started}
 
@@ -131,3 +140,34 @@ class Voice:
         self.ops.clear_answer_pending(call_id)
         self.calls.pop(call_id,None)
         return {'ok':True,'case_id':case_id,'resolved':changed}
+
+
+def _b64(data):
+    return base64.urlsafe_b64encode(data).rstrip(b'=').decode()
+
+
+def livekit_token(api_key, api_secret, claims):
+    """An HS256 JWT in the shape livekit-api's AccessToken writes; the backend venv does not carry that package."""
+    head = _b64(json.dumps({'alg': 'HS256', 'typ': 'JWT'}, separators=(',', ':')).encode())
+    body = _b64(json.dumps(claims, separators=(',', ':')).encode())
+    signature = hmac.new(api_secret.encode(), f'{head}.{body}'.encode(), hashlib.sha256).digest()
+    return f'{head}.{body}.{_b64(signature)}'
+
+
+def browser_call(ops, reservation_id, url, api_key, api_secret, agent_name, ttl=600):
+    """Start a call from the guest's platform thread: bind a fresh call id here, then let the token dispatch the agent.
+
+    The token reaches the browser, so it carries only the first name the agent greets with, never the reservation.
+    """
+    call_id = token_bytes.token_hex(16)
+    bound = ops.bind_call(call_id, reservation_id)
+    if not bound['ok']:
+        return bound
+    now = int(time.time())
+    metadata = json.dumps({'call_id': call_id, 'pre_verified': True, 'guest_first_name': bound['first_name'] or ''})
+    claims = {
+        'iss': api_key, 'sub': f'guest-{call_id[:8]}', 'nbf': now, 'exp': now + ttl,
+        'video': {'room': f'arbio-call-{call_id}', 'roomJoin': True, 'canPublish': True, 'canSubscribe': True, 'canPublishData': True},
+        'roomConfig': {'agents': [{'agentName': agent_name, 'metadata': metadata}]},
+    }
+    return {'ok': True, 'url': url, 'token': livekit_token(api_key, api_secret, claims), 'call_id': call_id}

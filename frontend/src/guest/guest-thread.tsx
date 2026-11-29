@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select"
 
+import { GuestCallPanel, useGuestCall } from "./guest-call"
+
 // Placeholder: the data pack has no number for the guest line.
 const GUEST_LINE = "+49 30 0000 000"
 
@@ -22,53 +24,16 @@ function Bubble(props: { readonly from: "guest" | "arbio"; readonly children: Re
   )
 }
 
-type CallState = "idle" | "calling" | "live"
-
 // Guests cannot leave their platform's thread, so voice starts from a phone number in a text message.
-// Tapping it here plays the call the way a phone would show it.
-function GuestLineCall() {
-  const [call, setCall] = useState<CallState>("idle")
-  const [seconds, setSeconds] = useState(0)
-
-  useEffect(() => {
-    if (call === "calling") {
-      const connect = setTimeout(() => setCall("live"), 1500)
-      return () => clearTimeout(connect)
-    }
-    if (call === "live") {
-      const tick = setInterval(() => setSeconds((s) => s + 1), 1000)
-      return () => clearInterval(tick)
-    }
-    return undefined
-  }, [call])
-
+function GuestLineOffer(props: { readonly onCall: () => void }) {
   return (
-    <>
-      <Bubble from="arbio">
-        If it is urgent, call our guest line on{" "}
-        <button
-          className="font-medium underline"
-          onClick={() => {
-            setSeconds(0)
-            setCall("calling")
-          }}
-        >
-          {GUEST_LINE}
-        </button>
-        . Our assistant answers right away and already has everything you wrote here.
-      </Bubble>
-      {call !== "idle" && (
-        <div className="rounded-card bg-primary p-4 text-primary-foreground">
-          <div className="text-xs opacity-70">
-            Arbio guest line · {call === "calling" ? "calling" : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`}
-          </div>
-          {call === "live" && <p className="mt-2 text-sm">Hello, this is Arbio. I can see your messages, so you do not need to explain anything again.</p>}
-          <Button size="sm" className="mt-3 w-full bg-primary-foreground text-primary hover:bg-primary-foreground/85" onClick={() => setCall("idle")}>
-            End call
-          </Button>
-        </div>
-      )}
-    </>
+    <Bubble from="arbio">
+      If it is urgent, call our guest line on{" "}
+      <button className="font-medium underline" onClick={props.onCall}>
+        {GUEST_LINE}
+      </button>
+      . Our assistant answers right away and already knows your booking.
+    </Bubble>
   )
 }
 
@@ -88,6 +53,7 @@ export function GuestThread() {
   const [draft, setDraft] = useState("")
   const [waiting, setWaiting] = useState(false)
   const end = useRef<HTMLDivElement>(null)
+  const call = useGuestCall()
 
   const setConversation = (next: Conversation) => {
     kept = next
@@ -111,6 +77,9 @@ export function GuestThread() {
   }, [conversation.lines.length, waiting])
 
   const reservation = reservations.find((r) => r.id === conversation.reservationId)
+  const startCall = () => {
+    if (conversation.reservationId) void call.start(conversation.reservationId)
+  }
 
   const send = async () => {
     const text = draft.trim()
@@ -136,13 +105,20 @@ export function GuestThread() {
     <div className="flex justify-center">
       <div className="flex h-[640px] w-[360px] flex-col overflow-hidden rounded-card bg-tray ring-1 ring-border">
         <div className="bg-card px-4 py-3">
-          <div className="text-sm font-medium">Arbio</div>
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-medium">Arbio</div>
+            {!call.view && (
+              <Button size="xs" variant="outline" disabled={!conversation.reservationId} onClick={startCall}>
+                Call guest line
+              </Button>
+            )}
+          </div>
           <div className="text-xs text-muted-foreground">{reservation?.channel ?? "Airbnb"} messages · stand-in for the demo</div>
           <Select
             value={conversation.reservationId}
             onValueChange={(id) => id && id !== conversation.reservationId && setConversation({ reservationId: id, threadId: null, lines: [] })}
           >
-            <SelectTrigger aria-label="Guest thread" className="mt-2 h-auto! w-full py-1.5" disabled={waiting}>
+            <SelectTrigger aria-label="Guest thread" className="mt-2 h-auto! w-full py-1.5" disabled={waiting || call.view !== null}>
               <span className="min-w-0 flex-1 truncate text-left text-xs">
                 {reservation ? `${reservation.guest} · ${reservation.flat}` : "Loading guests…"}
               </span>
@@ -161,24 +137,29 @@ export function GuestThread() {
             </SelectContent>
           </Select>
         </div>
-        <div className="flex flex-1 flex-col gap-2 overflow-y-auto p-3">
-          {conversation.lines.map((line, index) =>
-            line.from === "handoff" ? (
-              <GuestLineCall key={index} />
-            ) : (
-              <Bubble key={index} from={line.from}>
-                {line.text}
-              </Bubble>
-            ),
-          )}
-          {waiting && (
-            <div className="self-start rounded-2xl rounded-bl-sm bg-card px-3 py-2 text-sm text-muted-foreground" aria-label="Arbio is typing">
-              <span className="animate-pulse">•••</span>
-            </div>
-          )}
-          <div ref={end} />
-        </div>
+        {call.view ? (
+          <GuestCallPanel view={call.view} onSay={call.say} onClose={call.close} />
+        ) : (
+          <div className="flex flex-1 flex-col gap-2 overflow-y-auto p-3">
+            {conversation.lines.map((line, index) =>
+              line.from === "handoff" ? (
+                <GuestLineOffer key={index} onCall={startCall} />
+              ) : (
+                <Bubble key={index} from={line.from}>
+                  {line.text}
+                </Bubble>
+              ),
+            )}
+            {waiting && (
+              <div className="self-start rounded-2xl rounded-bl-sm bg-card px-3 py-2 text-sm text-muted-foreground" aria-label="Arbio is typing">
+                <span className="animate-pulse">•••</span>
+              </div>
+            )}
+            <div ref={end} />
+          </div>
+        )}
         <form
+          hidden={call.view !== null}
           className="flex gap-2 p-3 pt-0"
           onSubmit={(event) => {
             event.preventDefault()

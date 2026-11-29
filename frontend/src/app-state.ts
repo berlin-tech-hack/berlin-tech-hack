@@ -16,6 +16,8 @@ export type AppState = {
   readonly decisions: Readonly<Record<string, Decision>>
   /** How many of the day's later events have happened. */
   readonly applied: number
+  /** The guest's phone stays beside the board, so one recording shows a call and the case it opens. */
+  readonly guestBeside: boolean
 }
 
 /** What a person can do in the app. */
@@ -23,14 +25,25 @@ export type Action =
   | { readonly _tag: "SeatTaken"; readonly seatId: string }
   | { readonly _tag: "BoardOpened" }
   | { readonly _tag: "GuestThreadOpened" }
+  | { readonly _tag: "GuestBesideToggled" }
   | { readonly _tag: "CaseOpened"; readonly id: CaseId }
-  | { readonly _tag: "Decided"; readonly id: CaseId; readonly decision: Decision }
+  | {
+      readonly _tag: "Decided"
+      readonly id: CaseId
+      readonly decision: Decision
+    }
   | { readonly _tag: "DecisionUndone"; readonly id: CaseId }
   | { readonly _tag: "DayAdvanced"; readonly total: number }
   | { readonly _tag: "DayRewound" }
 
 /** The app as it opens: Lena's board at the snapshot moment. */
-export const initial: AppState = { seat: SEATS[0], view: { _tag: "Board" }, decisions: {}, applied: 0 }
+export const initial: AppState = {
+  seat: SEATS[0],
+  view: { _tag: "Board" },
+  decisions: {},
+  applied: 0,
+  guestBeside: false,
+}
 
 /**
  * Apply one action to the app's state.
@@ -42,17 +55,36 @@ export const initial: AppState = { seat: SEATS[0], view: { _tag: "Board" }, deci
 export function reduce(state: AppState, action: Action): AppState {
   switch (action._tag) {
     case "SeatTaken":
-      return { ...state, seat: SEATS.find((s) => s.id === action.seatId) ?? state.seat }
+      return {
+        ...state,
+        seat: SEATS.find((s) => s.id === action.seatId) ?? state.seat,
+      }
     case "BoardOpened":
       return { ...state, view: { _tag: "Board" } }
     case "GuestThreadOpened":
-      return { ...state, view: { _tag: "GuestThread" } }
+      return { ...state, view: { _tag: "GuestThread" }, guestBeside: false }
+    case "GuestBesideToggled":
+      // Turning it on from the guest page lands on the board, which is what sits beside the phone.
+      return {
+        ...state,
+        guestBeside: !state.guestBeside,
+        view:
+          state.view._tag === "GuestThread" ? { _tag: "Board" } : state.view,
+      }
     case "CaseOpened":
       return { ...state, view: { _tag: "Case", id: action.id } }
     case "Decided":
-      return { ...state, decisions: { ...state.decisions, [action.id]: action.decision } }
+      return {
+        ...state,
+        decisions: { ...state.decisions, [action.id]: action.decision },
+      }
     case "DecisionUndone":
-      return { ...state, decisions: Object.fromEntries(Object.entries(state.decisions).filter(([id]) => id !== action.id)) }
+      return {
+        ...state,
+        decisions: Object.fromEntries(
+          Object.entries(state.decisions).filter(([id]) => id !== action.id)
+        ),
+      }
     case "DayAdvanced":
       return { ...state, applied: Math.min(state.applied + 1, action.total) }
     case "DayRewound":

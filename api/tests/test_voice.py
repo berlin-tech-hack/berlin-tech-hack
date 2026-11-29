@@ -1,3 +1,5 @@
+import base64
+import json
 import sys
 import tempfile
 import unittest
@@ -7,7 +9,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from case_store import CaseStore
 from operations import Operations
 from test_operations import FakeRepository
-from voice import Voice
+from voice import Voice, browser_call, livekit_token
 
 CALL='a'*32
 
@@ -48,6 +50,27 @@ class VoiceTests(unittest.TestCase):
         self.assertTrue(lines[-4]['text'].startswith('My Wi-Fi is down'))
         self.assertIn('demo-net',lines[-3]['text'])
 
+    def test_browser_call_token_names_no_booking_and_binds_only_a_current_stay(self):
+        temp=tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        ops=Operations(FakeRepository(),'2026-11-28T10:00:00+01:00',CaseStore(Path(temp.name)/'cases.sqlite3'))
+        for reservation_id in ('rsv-unknown',None):
+            refused=browser_call(ops,reservation_id,'wss://lk','key','sekret','agent')
+            self.assertFalse(refused['ok']); self.assertNotIn('token',refused)
+        later=Operations(FakeRepository(),'2026-12-05T10:00:00+01:00',CaseStore(Path(temp.name)/'later.sqlite3'))
+        self.assertFalse(browser_call(later,'rsv-1','wss://lk','key','sekret','agent')['ok'])
+        call=browser_call(ops,'rsv-1','wss://lk','key','sekret','agent')
+        head,body,_=call['token'].split('.')
+        claims=json.loads(base64.urlsafe_b64decode(body+'='*(-len(body)%4)))
+        self.assertEqual(json.loads(claims['roomConfig']['agents'][0]['metadata']),{'call_id':call['call_id'],'pre_verified':True,'guest_first_name':'A'})
+        self.assertEqual(claims['video']['room'],'arbio-call-'+call['call_id'])
+        self.assertNotIn('rsv-1',json.dumps(claims)); self.assertNotIn('Müller',json.dumps(claims,ensure_ascii=False))
+        self.assertEqual(call['token'],livekit_token('key','sekret',claims))
+        # The call reaches its own booking's tools without verify_guest, and its cases count as calls, not chats.
+        self.assertEqual(ops.wifi_credentials(call['call_id'])['password'],'secret')
+        case_id=ops.start_case(call['call_id'],'wifi')['case']['id']
+        self.assertEqual(ops.case_store.get_case(case_id)['reservation_id'],'rsv-1')
+        self.assertNotIn(call['call_id'],ops.chats)
+
     def test_verified_supported_problem_opens_live_case_even_without_llm_tool_call(self):
         store,ops,voice=self.make()
         self.assertEqual(voice.turn(CALL,'guest','My Wi-Fi is not working on any device.')['posted'],0)
@@ -78,14 +101,13 @@ class VoiceTests(unittest.TestCase):
         self.assertTrue(ops.reservation(CALL)['ok']); ops.mark_answer_pending(CALL)
         first=voice.turn(CALL,'assistant','Your check-in is November 28 at 3 PM.')
         self.assertEqual(first['case_id'],started['case_id'])
-        self.assertEqual(store.get_case(first['case_id'])['status'],'open')
+        self.assertEqual(store.get_case(first['case_id'])['status'],'resolved')
 
         voice.turn(CALL,'guest','What is the Wi-Fi password?')
         self.assertTrue(ops.wifi_credentials(CALL)['ok']); ops.mark_answer_pending(CALL)
         second=voice.turn(CALL,'assistant','The network is demo-net and I have the password.')
         self.assertEqual(second['case_id'],first['case_id'])
-        ended=voice.end(CALL)
-        self.assertTrue(ended['resolved'])
+        voice.end(CALL)
         case=store.get_case(second['case_id'])
         self.assertEqual(case['status'],'resolved')
         handled=ops.handled_today(case['resolved_at'][:10])['items']
@@ -93,6 +115,33 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(handled[0]['case']['status'],'resolved')
         self.assertTrue(any(event['kind']=='guest' for event in handled[0]['case']['history']))
         self.assertTrue(any(event['kind']=='auto' for event in handled[0]['case']['history']))
+
+    def test_browser_call_answer_is_one_done_line_and_a_later_problem_gets_its_own_case(self):
+        store,ops,voice=self.make()
+        call=browser_call(ops,'rsv-1','wss://lk','key','sekret','agent')['call_id']
+        live=voice.start(call)['case']['id']
+        self.assertEqual(store.get_case(live)['reservation_id'],'rsv-1')
+        voice.turn(call,'assistant','Hi A, this is Arbio Customer Support.')
+        voice.turn(call,'guest','What is the Wi-Fi password?')
+        self.assertTrue(ops.wifi_credentials(call)['ok']); ops.mark_answer_pending(call,'Wi-Fi details given on the guest call')
+        voice.turn(call,'assistant','The network is demo-net and the password is secret.')
+        self.assertNotIn('secret',str(store.detail(live)['events']))
+        heating=ops.start_case(call,'heating')['case']['id']
+        self.assertNotEqual(heating,live)
+        voice.turn(call,'guest','The radiators are cold.')
+        voice.end(call)
+        day=store.get_case(live)['resolved_at'][:10]
+        self.assertEqual([item['text'] for item in ops.handled_today(day)['items']],['Wi-Fi details given on the guest call'])
+        self.assertIn('radiators',str(store.detail(heating)['events']))
+
+    def test_calling_back_about_an_open_issue_resumes_it(self):
+        store,ops,voice=self.make()
+        first=browser_call(ops,'rsv-1','wss://lk','key','sekret','agent')['call_id']
+        voice.start(first); earlier=ops.start_case(first,'heating')['case']['id']
+        again=browser_call(ops,'rsv-1','wss://lk','key','sekret','agent')['call_id']
+        voice.start(again)
+        resumed=ops.start_case(again,'heating')
+        self.assertTrue(resumed['ok']); self.assertEqual(resumed['case']['id'],earlier)
 
     def test_problem_case_supersedes_pending_information_record(self):
         store,ops,voice=self.make()

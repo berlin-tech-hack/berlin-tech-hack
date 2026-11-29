@@ -179,7 +179,8 @@ def board_case(detail, booking, flat, city, book, zone, now=None):
         'id': case['id'],
         'issue_type': case['issue_type'],
         'status': 'call_dropped' if dropped else case['status'],
-        'title': f"{title}: {headline}",
+        # A handed-over request is titled by what the guest wants; "Guest question: not solved" tells the reader nothing.
+        'title': ticket['title'] if ticket and case['issue_type'] == 'guest_question' and ticket['title'] != 'Answer the guest question' else f"{title}: {headline}",
         'flat': flat,
         'city': CITIES.get(city, city),
         'holder': holder,

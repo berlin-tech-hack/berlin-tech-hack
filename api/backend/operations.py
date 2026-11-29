@@ -24,11 +24,15 @@ REVIEWED = {
 def norm(value):
     return ''.join(c for c in unicodedata.normalize('NFKD',str(value or '').casefold()) if not unicodedata.combining(c) and c.isalnum())
 
+ANSWERED='Guest question answered during the call.'
+
 def err(msg, code=None, **details):
     result={'ok':False,'error':msg}
     if code: result['code']=code
     result.update(details)
     return result
+
+HANDOFF_TITLE='Answer the guest question'
 
 class Operations:
     def __init__(self, repo, snapshot_date, case_store=None, sender=send_sms):
@@ -41,8 +45,10 @@ class Operations:
         # A resumed case was opened by an earlier call, so the store alone cannot say where this call's spoken turns go.
         self.call_cases={}
         # A successful read tool becomes a completed dashboard record only
-        # after the assistant has actually spoken its answer.
-        self.pending_answers=set()
+        # after the assistant has actually spoken its answer; the value is its "Done today" line.
+        self.pending_answers={}
+        # Set by the server once the board exists: a known building-wide cause answers a guest before any playbook starts.
+        self.incidents=None; self.incidents_told=set()
     def verify(self, call_id, booking_reference, last_name):
         if call_id in self.sessions and self.sessions[call_id][1]>time.monotonic():
             return err('Already verified for this call; cannot switch reservations.')
@@ -87,6 +93,15 @@ class Operations:
         if not r or not self.stay_current(r): return err('No current reservation with this id.',code='reservation_not_current')
         # A message thread lasts the whole stay, not one phone call.
         self.sessions[call_id]=(r['resourceId'],time.monotonic()+12*3600); self.chats.add(call_id)
+        return {'ok':True,'first_name':r.get('guest',{}).get('firstName')}
+    def bind_call(self, call_id, reservation_id):
+        """Bind a voice call started from the guest's platform thread, where the platform already knows the guest.
+
+        Unlike bind, the call stays out of self.chats, so its cases are tagged as calls, and it lasts as long as a verified call.
+        """
+        r=self.repo.booking(str(reservation_id or '').strip()) if reservation_id else None
+        if not r or not self.stay_current(r): return err('No current reservation with this id.',code='reservation_not_current')
+        self.sessions[call_id]=(r['resourceId'],time.monotonic()+1800)
         return {'ok':True,'first_name':r.get('guest',{}).get('firstName')}
     def _booking(self,call_id):
         rid,expiry=self.sessions.get(call_id,('',0))
@@ -280,15 +295,27 @@ class Operations:
         booking=self._booking(call_id)
         if not booking: return err('Verify the guest first.',code='verification_required')
         if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')
-        self.pending_answers.discard(call_id)
+        summary=self.pending_answers.pop(call_id,None) or ANSWERED
         current=self.case_store.get_case(self.call_cases.get(call_id,''))
-        if current and current['status'] in ('open','escalated'):
-            return {'ok':True,'created':False,'case':self._public_case(current),'note':'The answer belongs to the existing support case.'}
+        if current and current['status'] in ('open','escalated') and current['issue_type']!='voice_call':
+            return {'ok':True,'created':False,'case':self._public_case(current),'summary':summary,'note':'The answer belongs to the existing support case.'}
         book={'issue_type':'voice_info','id':'guest_voice_answer','version':1}
-        case,created=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],book,call_id)
+        # The live call record itself becomes the answer, so a later problem on the same call cannot swallow it.
+        case=self._promote(current,booking,book)
+        if case: created=True
+        elif current and current['issue_type']=='voice_info':
+            # One call is one line in Done today, however many questions it answers.
+            case,created=current,False
+        else:
+            case,created=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],book,call_id)
         self.call_cases[call_id]=case['id']
-        return {'ok':True,'created':created,'case':self._public_case(case),
+        return {'ok':True,'created':created,'case':self._public_case(case),'summary':summary,
                 'note':'The case moves to Done today after the spoken assistant turn is posted.'}
+
+    def _promote(self,current,booking,book):
+        """Turn this call's open live-call record into the case for book, or None when it cannot be."""
+        if not (current and current['status']=='open' and current['issue_type']=='voice_call'): return None
+        return self.case_store.promote_call(current['id'],booking['resourceId'],booking['unitResourceId'],book)
 
     def start_call(self,call_id):
         """Persist every connected voice call before verification or diagnosis."""
@@ -298,38 +325,46 @@ class Operations:
         book={'issue_type':'voice_call','id':'live_voice_call','version':1}
         scope='call_'+call_id
         case,created=self.case_store.create_case(scope,scope,book,call_id)
+        # A call started from the guest thread is bound before it connects; without its booking the card
+        # would read "Guest" and the transcript could not redact that booking's Wi-Fi password and codes.
+        booking=self._booking(call_id)
+        if created and booking: case=self.case_store.bind_case(case['id'],booking['resourceId'],booking['unitResourceId'])
         self.call_cases[call_id]=case['id']
         return {'ok':True,'created':created,'case':self._public_case(case)}
 
-    def mark_answer_pending(self,call_id):
+    def mark_answer_pending(self,call_id,summary=None):
         """Remember that a verified read tool produced information to be spoken."""
-        if self._booking(call_id): self.pending_answers.add(call_id)
+        if self._booking(call_id): self.pending_answers[call_id]=summary or ANSWERED
 
     def clear_answer_pending(self,call_id):
-        self.pending_answers.discard(call_id)
+        self.pending_answers.pop(call_id,None)
 
-    def handoff_question(self,call_id):
+    def handoff_question(self,call_id,request=''):
         """Create the safe catch-all when no reviewed workflow or answer applies."""
         booking=self._booking(call_id)
         if not booking: return err('Verify the guest first.',code='verification_required')
         if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')
-        self.pending_answers.discard(call_id)
+        self.pending_answers.pop(call_id,None)
         current=self.case_store.get_case(self.call_cases.get(call_id,''))
-        if current and current['status']=='open' and current['issue_type']=='voice_call':
-            book={'issue_type':'guest_question','id':'guest_question_handover','version':1}
-            case=self.case_store.promote_call(current['id'],booking['resourceId'],booking['unitResourceId'],book)
+        book={'issue_type':'guest_question','id':'guest_question_handover','version':1}
+        # The model writes this from the guest's words, so it is cut short and kept to one line before it becomes a card title.
+        wanted=' '.join(str(request or '').split())[:90].rstrip('.'); first=(booking.get('guest') or {}).get('firstName') or 'The guest'
+        case=self._promote(current,booking,book)
+        if case:
             created=True
-        elif current and current['status'] in ('open','escalated'):
+        elif current and current['status'] in ('open','escalated') and current['issue_type']!='voice_call':
             detail=self.case_store.detail(current['id'])
+            # The spoken-phrase backup may have opened this ticket before the model named the request.
+            if wanted and (detail['ticket'] or {}).get('title')==HANDOFF_TITLE:
+                self.case_store.retitle_ticket(current['id'],wanted); detail=self.case_store.detail(current['id'])
             return {'ok':True,'created':False,'case':self._public_case(current),'ticket':detail['ticket'],
                     'message':'The existing support case remains responsible for this request.'}
         else:
-            book={'issue_type':'guest_question','id':'guest_question_handover','version':1}
             case,created=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],book,call_id)
         ticket,ticket_created=self.case_store.escalate_case(
-            case['id'],'guest_communication','normal','Answer the guest question',
+            case['id'],'guest_communication','normal',wanted or HANDOFF_TITLE,
             'Review the redacted call transcript and reply with verified information.',
-            'The voice assistant could not safely resolve this request; Guest Communication must follow up.',
+            f"{first} asked the assistant for this. It is a person's decision, so the assistant promised a follow-up and nothing else.",
         )
         case=self.case_store.get_case(case['id']); self.call_cases[call_id]=case['id']
         return {'ok':True,'created':created,'ticket_created':ticket_created,'case':self._public_case(case),
@@ -362,15 +397,17 @@ class Operations:
         booking=self._booking(call_id)
         if not booking: return err('Verify the guest first.',code='verification_required')
         if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')
-        self.pending_answers.discard(call_id)
+        self.pending_answers.pop(call_id,None)
         book=get_playbook(issue_type)
         if not book: return err('Supported issues are Wi-Fi, heating or hot water, access, cleaning, missing or broken items, and noise.',code='unsupported_issue')
         chain=self._hierarchy(booking)
         if not chain: return err('Apartment data unavailable.',code='apartment_unavailable')
         profile=chain[0].get('profile') or {}; wifi=profile.get('wifiDetails') or {}
         current=self.case_store.get_case(self.call_cases.get(call_id,''))
-        if current and current['status']=='open' and current['issue_type']=='voice_call':
-            case=self.case_store.promote_call(current['id'],booking['resourceId'],booking['unitResourceId'],book); created=True
+        incident=self.incidents.find(booking['unitResourceId'],issue_type) if self.incidents else None
+        if incident: return self._known_incident(call_id,booking,current,incident)
+        case=self._promote(current,booking,book)
+        if case: created=True
         else:
             case,created=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],book,call_id,'chat' if call_id in self.chats else None)
         self.call_cases[call_id]=case['id']
@@ -390,6 +427,23 @@ class Operations:
             'next_step':next_step,
             'note':note,
         }
+
+    def _known_incident(self,call_id,booking,current,incident):
+        """The board already knows why: answer with the cause instead of starting a playbook and a second ticket."""
+        first=(booking.get('guest') or {}).get('firstName') or 'the guest'
+        where='in the chat' if call_id in self.chats else 'on the call'
+        if (call_id,incident['case_id']) not in self.incidents_told:
+            self.incidents_told.add((call_id,incident['case_id']))
+            book={'issue_type':'known_incident','id':'known_incident_answer','version':1}
+            case=self._promote(current,booking,book)
+            if not case: case,_=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],book,call_id,'chat' if call_id in self.chats else None)
+            self.case_store.resolve_case(case['id'],f"Known building problem explained to {first} {where}")
+            self.call_cases[call_id]=case['id']
+            self.incidents.told(incident,first,where)
+        instruction=(f"This is already known and is not a fault in the guest's flat: {incident['cause']}. Tell the guest exactly that, "
+                     'apologise that nobody told them earlier, and say the team is on it. Do not troubleshoot and do not open a ticket.')
+        return {'ok':True,'created':False,'known_incident':{'cause':incident['cause'],'board_case':incident['case_id']},
+                'next_step':None,'guest_instruction':instruction,'note':instruction}
 
     def record_case_step(self,call_id,case_id,step_id,outcome,notes=''):
         booking,case,failure=self._owned_case(call_id,case_id)
