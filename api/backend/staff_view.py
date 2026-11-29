@@ -86,6 +86,8 @@ def _history(events, zone):
             lines.append({'at': at, 'who': payload.get('by', ''), 'kind': 'staff', 'text': 'Marked the ticket resolved.'})
         elif kind == 'case_resolved':
             lines.append({'at': at, 'who': 'AI agent', 'kind': 'auto', 'text': f"Solved on the call: {payload.get('resolution')}"})
+        elif kind in ('message', 'reply_sent'):
+            lines.append({'at': at, 'who': payload.get('who', ''), 'kind': payload.get('kind', 'staff'), 'text': payload.get('text', '')})
     return lines, steps
 
 

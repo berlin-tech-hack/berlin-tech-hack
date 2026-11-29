@@ -257,6 +257,19 @@ class CaseStore:
                 )
             return self._row(connection.execute('SELECT * FROM tickets WHERE id=?', (ticket['id'],)).fetchone())
 
+    def add_message(self, case_id, event_type, payload, touch):
+        """Append a call turn or staff reply. touch=True marks the call as still going."""
+        timestamp = now()
+        with self._connect() as connection:
+            if not connection.execute('SELECT 1 FROM cases WHERE id=?', (case_id,)).fetchone():
+                raise CaseStoreError('case_not_found', 'Support case not found.')
+            connection.execute(
+                'INSERT INTO case_events(case_id,event_type,step_id,payload,created_at) VALUES (?,?,?,?,?)',
+                (case_id, event_type, None, json.dumps(payload, ensure_ascii=False), timestamp),
+            )
+            if touch:
+                connection.execute('UPDATE cases SET updated_at=? WHERE id=?', (timestamp, case_id))
+
     def queue_update(self, case_id, update_type, recipient, subject, body):
         timestamp = now()
         with self._connect() as connection:

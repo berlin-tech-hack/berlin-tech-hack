@@ -116,8 +116,15 @@ const guest = z
   }))
 
 const task = z
-  .object({ team, text: z.string(), state: z.enum(["open", "done"]), by: z.string().optional() })
-  .transform((t) => ({ team: t.team, text: t.text, state: t.state, by: t.by ?? null, handledByAi: /^AI/.test(t.by ?? "") }))
+  .object({ id: z.string().optional(), team, text: z.string(), state: z.enum(["open", "done"]), by: z.string().optional() })
+  .transform((t) => ({
+    id: t.id ?? null,
+    team: t.team,
+    text: t.text,
+    state: t.state,
+    by: t.by ?? null,
+    handledByAi: /^AI/.test(t.by ?? ""),
+  }))
 
 const rawCase = z
   .object({

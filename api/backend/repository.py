@@ -25,6 +25,12 @@ class Repository:
         rows=self._query('SELECT payload FROM reservations WHERE id={id:String} LIMIT 1',{'id':rid}); return rows[0] if rows else None
     def unit(self, uid):
         rows=self._query('SELECT payload FROM units WHERE id={id:String} LIMIT 1',{'id':uid}); return rows[0] if rows else None
+    def units(self): return self._query('SELECT payload FROM units ORDER BY id')
+    def reservations_for_guests(self, names):
+        return self._query(
+            "SELECT payload FROM reservations WHERE JSONExtractString(payload,'guest','fullName') IN {names:Array(String)} ORDER BY id",
+            {'names': list(names)},
+        )
     def parent(self, pms):
         rows=self._query('SELECT payload FROM properties WHERE pms_id={id:String} LIMIT 1',{'id':pms}); return rows[0] if rows else None
     def knowledge(self): return self._query('SELECT payload FROM knowledge ORDER BY id')

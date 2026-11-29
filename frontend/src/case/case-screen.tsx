@@ -18,6 +18,7 @@ import { CaseView } from "./case-view"
  * @param props.onBoard - Called to go back to the board.
  * @param props.onDecide - Called with the decision when the person takes one.
  * @param props.onUndo - Called when the person takes the decision back.
+ * @param props.onTick - Saves a task as done or open again, or null when ticks are not saved.
  */
 export function CaseScreen(props: {
   readonly c: Case
@@ -28,6 +29,7 @@ export function CaseScreen(props: {
   readonly onBoard: () => void
   readonly onDecide: (decision: Decision) => void
   readonly onUndo: () => void
+  readonly onTick: ((taskId: string, done: boolean) => void) | null
 }) {
   return (
     // The card itself does not scroll, so the close button stays in its corner while the case scrolls inside.
@@ -36,7 +38,7 @@ export function CaseScreen(props: {
         <XIcon />
       </Button>
       <div className="flex h-full flex-col overflow-auto px-10 pt-8">
-        <CaseView c={props.c} related={props.related} teams={props.teams} now={props.now} decision={props.decision} onDecide={props.onDecide} onUndo={props.onUndo} />
+        <CaseView c={props.c} related={props.related} teams={props.teams} now={props.now} decision={props.decision} onDecide={props.onDecide} onUndo={props.onUndo} onTick={props.onTick} />
       </div>
     </article>
   )
