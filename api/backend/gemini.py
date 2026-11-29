@@ -4,6 +4,8 @@ import os
 import urllib.request
 
 API = 'https://generativelanguage.googleapis.com/v1beta/models/'
+# Same request and response shape; Google Cloud credits pay for calls here, not for calls to the AI Studio endpoint.
+VERTEX_API = 'https://aiplatform.googleapis.com/v1/publishers/google/models/'
 # Picked from the key's model list on 29 Nov 2026: gemini-3.5-flash answers in about two seconds,
 # while gemini-3.7-flash, gemini-3.8-flash and gemini-flash-latest did not answer within two minutes.
 DEFAULT_MODEL = 'gemini-3.5-flash'
@@ -32,9 +34,10 @@ def generate(contents, *, system=None, schema=None, tools=None, model_name=None,
         body['systemInstruction'] = {'parts': [{'text': system}]}
     if tools:
         body['tools'] = tools
+    vertex_key = os.getenv('VERTEX_API_KEY', '').strip()
     request = urllib.request.Request(
-        API + name + ':generateContent', data=json.dumps(body).encode(), method='POST',
-        headers={'Content-Type': 'application/json', 'x-goog-api-key': os.environ['GEMINI_API_KEY']},
+        (VERTEX_API if vertex_key else API) + name + ':generateContent', data=json.dumps(body).encode(), method='POST',
+        headers={'Content-Type': 'application/json', 'x-goog-api-key': vertex_key or os.environ['GEMINI_API_KEY']},
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.load(response)
