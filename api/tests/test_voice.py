@@ -130,6 +130,15 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual([item['text'] for item in ops.handled_today(day)['items']],['Wi-Fi details given on the guest call'])
         self.assertIn('radiators',str(store.detail(heating)['events']))
 
+    def test_calling_back_about_an_open_issue_resumes_it(self):
+        store,ops,voice=self.make()
+        first=browser_call(ops,'rsv-1','wss://lk','key','sekret','agent')['call_id']
+        voice.start(first); earlier=ops.start_case(first,'heating')['case']['id']
+        again=browser_call(ops,'rsv-1','wss://lk','key','sekret','agent')['call_id']
+        voice.start(again)
+        resumed=ops.start_case(again,'heating')
+        self.assertTrue(resumed['ok']); self.assertEqual(resumed['case']['id'],earlier)
+
     def test_problem_case_supersedes_pending_information_record(self):
         store,ops,voice=self.make()
         voice.turn(CALL,'guest','My Wi-Fi is not working.')

@@ -152,6 +152,12 @@ class CaseStore:
                 raise CaseStoreError('case_not_found', 'Support case not found.')
             if row['status'] != 'open' or row['issue_type'] != 'voice_call':
                 raise CaseStoreError('call_not_promotable', 'The live call already has a workflow.')
+            # A guest calling back about an issue that is still open resumes that case; promoting would break the one-active-case index.
+            if connection.execute(
+                "SELECT 1 FROM cases WHERE reservation_id=? AND issue_type=? AND status IN ('open','escalated')",
+                (reservation_id, book['issue_type']),
+            ).fetchone():
+                return None
             connection.execute(
                 '''UPDATE cases SET reservation_id=?,unit_id=?,issue_type=?,playbook_id=?,playbook_version=?,
                    current_step=0,updated_at=? WHERE id=?''',
