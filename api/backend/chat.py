@@ -7,6 +7,7 @@ only redacted lines reach the case thread, the traces and the logs.
 """
 import logging
 import os
+import re
 import secrets
 import time
 
@@ -14,7 +15,7 @@ import gemini
 import telemetry
 from copilot import scrub, written_language
 from repository import REVIEWED_BACKUPS
-from staff_view import LANGUAGES
+from staff_view import LANGUAGES, issue_title
 
 log = logging.getLogger('arbio-chat')
 
@@ -30,7 +31,7 @@ If directly asked whether you are human, say honestly that you are an automated 
 Simple requests:
 - Wi-Fi network or password: call get_wifi_credentials and write the returned network and password exactly.
 - Entry, check-in instructions or door code: call get_guest_access_instructions. A scheduled code does not work before its valid_from time; say when it starts.
-- House rules, quiet hours, shops and other questions: call search_knowledge with short keywords. Use only returned guidance. If nothing matches, say a colleague will follow up; never invent an answer.
+- House rules, quiet hours, shops and other questions: call search_knowledge with short keywords. Use only returned guidance. If nothing matches, call handoff_guest_request with a factual 3–7 word issue title, then say a colleague will follow up; never invent an answer.
 - Check-in or check-out times and dates: call get_reservation.
 
 Problems: classify a supported problem into exactly one issue type:
@@ -40,7 +41,7 @@ Problems: classify a supported problem into exactly one issue type:
 - cleaning: dirty apartment, missed cleaning, bedding, towels, pests or biological waste;
 - broken_item: missing or broken amenity, appliance, furniture, plumbing fixture or access item;
 - noise: noise, loud neighbours, shared-area disturbance or construction noise.
-Call start_support_case with that issue type. Outside these categories, do not invent a workflow; say a colleague will take over.
+Call start_support_case with that issue type. Outside these categories, do not invent a workflow: call handoff_guest_request with a factual 3–7 word issue title, then say a colleague will take over. The title must summarize the actual need, not copy the guest's greeting or full sentence; for example, "Bathroom plumbing issue" rather than "Hello, I have an issue with the bathroom".
 Follow only the returned next_step, one step at a time: ask the guest that one step, then wait for their reply. When the guest answers, call record_case_step with exactly that step id and one allowed outcome. If the guest's message already states the outcome of the current step, record it without asking again, then continue with the next step. Record only what the guest actually wrote; never mark a step successful, skip a step or invent an outcome.
 For an unresponsive keypad, call get_lock_status and describe it as an imported snapshot with its timestamp, never as live. When the access playbook reaches access_backup, call get_backup_key with the case id; give a location and code only when it returns available true and record backup_provided; otherwise record backup_unavailable and escalate.
 If a tool returns guest_instruction, tell the guest that immediately, in substance.
@@ -72,6 +73,8 @@ TOOLS = {
                        _params('case_id'), lambda ops, tid, a: ops.backup_key(tid, a['case_id'])),
     'search_knowledge': ("Search reviewed guest-safe operational guidance within the verified guest's unit/building/property/city. Guidance may be incomplete; do not invent facts.",
                          _params('query'), lambda ops, tid, a: ops.search(tid, a['query'])),
+    'handoff_guest_request': ("Hand an unsupported or unanswered request to Guest Communication. summary must be a factual 3–7 word issue title with no greeting and no generic workflow wording, for example 'Bathroom plumbing issue'.",
+                              _params('summary'), lambda ops, tid, a: ops.handoff_question(tid, a['summary'])),
     'start_support_case': ("Start or resume a reviewed workflow for the verified reservation. Use exactly one canonical issue_type: wifi, heating, access, cleaning, broken_item, or noise. Follow only the returned next_step and record the caller's real outcome.",
                            _params('issue_type'), lambda ops, tid, a: ops.start_case(tid, a['issue_type'])),
     'record_case_step': ("Record the caller's actual outcome for exactly the current support step. Use an allowed outcome returned by start_support_case or the previous step. Never infer success, skip a step, or invent notes.",
@@ -88,10 +91,14 @@ DECLARATIONS = [{'functionDeclarations': [{'name': name, 'description': descript
                                           for name, (description, params, _) in TOOLS.items()]}]
 PLAYBOOK_TOOLS = {'start_support_case', 'record_case_step', 'resolve_case', 'escalate_case', 'get_case_status', 'get_backup_key', 'get_lock_status'}
 # What a successful read tool answered, for the "Done today" line and the redacted staff line.
-ANSWERS = {'get_wifi_credentials': 'wifi', 'get_guest_access_instructions': 'access', 'search_knowledge': 'info', 'get_reservation': 'info'}
-DONE = {'wifi': 'Wi-Fi details sent in the guest chat', 'access': 'Check-in instructions sent in the guest chat',
-        'info': 'Guest question answered in the chat'}
+ANSWERS = {'get_wifi_credentials': 'wifi', 'get_guest_access_instructions': 'access', 'get_apartment': 'info',
+           'search_knowledge': 'info', 'get_reservation': 'info'}
 SENT = {'wifi': 'the Wi-Fi details', 'access': 'the entry instructions', 'backup': 'the backup key-box details'}
+END_CHAT = re.compile(
+    r"\b(?:that(?:'s| is) (?:all|it)|nothing else|no(?:thing)? more|goodbye|bye|"
+    r"das war alles|sonst nichts|tsch(?:ü|u)ss|auf wiedersehen)\b",
+    re.I,
+)
 
 HOLDING = {
     'en': 'Thank you for your message. I am passing this to a colleague now, who will reply here shortly.',
@@ -169,12 +176,23 @@ class Chat:
             thread, failure = self._open(reservation_id)
             if failure:
                 return failure
+        with self.lock:
+            current = self.ops.case_store.get_case(thread['case_id']) if thread['case_id'] else None
+            if not current or current['status'] == 'resolved':
+                started = self.ops.start_chat(thread['id'])
+                if not started.get('ok'):
+                    return started
+                if thread['case_id'] and started['case']['id'] != thread['case_id']:
+                    # A later question is a new board card, but the operator still needs the earlier
+                    # redacted conversation for context, just as they see the full transcript of a call.
+                    thread['posted'] = 0
+                thread['case_id'] = started['case']['id']
         thread['history'].append({'role': 'user', 'parts': [{'text': text}]})
         thread['turns'].append((thread['first_name'], 'guest', text, set()))
-        # The guest's line lands on the case before the playbook steps it leads to, as it would read in a call.
-        if thread['case_id']:
-            with self.lock:
-                self._post(thread)
+        # The guest's line lands immediately, before Gemini starts, so the live card and its opened detail
+        # update while the assistant is still deciding what to do.
+        with self.lock:
+            self._post(thread)
         used, answered = set(), set()
         reply = None
         try:
@@ -212,12 +230,19 @@ class Chat:
                 reply = HOLDING.get(self._language(thread, text), HOLDING['en'])
                 thread['history'].append({'role': 'model', 'parts': [{'text': reply}]})
                 thread['turns'].append(('AI agent', 'auto', reply, set()))
-                self._hand_over(thread)
+                self._post(thread)
+                self._hand_over(thread, text)
             else:
                 thread['turns'].append(('AI agent', 'auto', reply, answered & set(SENT)))
-                if not used & PLAYBOOK_TOOLS:
-                    resolved = self._record_answers(thread, answered)
-            self._post(thread)
+                self._post(thread)
+                current = self.ops.case_store.get_case(thread['case_id']) if thread['case_id'] else None
+                if current and current['status'] == 'open' and current['issue_type'] == 'chat_thread':
+                    thread['answered'].update(answered)
+                    if END_CHAT.search(text):
+                        self.ops.case_store.resolve_case(current['id'], 'Guest chat completed.')
+                        resolved = True
+                    elif used and not answered:
+                        self._hand_over(thread, text)
             case = self.ops.case_store.get_case(thread['case_id']) if thread['case_id'] else None
         telemetry.mirror_case_events()
         result = {'ok': True, 'thread_id': thread['id'], 'reply': reply,
@@ -274,32 +299,29 @@ class Chat:
                             detail={'tool': name, 'ok': bool(result.get('ok')), 'code': result.get('code'), 'channel': 'chat'})
         return result
 
-    def _record_answers(self, thread, answered):
-        """A simple answer has no playbook; a case resolved on the spot is what puts it in "Done today"."""
-        store, recorded = self.ops.case_store, False
-        for topic in sorted(answered & set(DONE) - thread['answered']):
-            book = {'issue_type': 'chat_' + topic, 'id': 'guest_chat_answer', 'version': 1}
-            case, _ = store.create_case(thread['reservation_id'], thread['unit_id'], book, thread['id'], 'chat')
-            store.resolve_case(case['id'], DONE[topic])
-            thread['answered'].add(topic)
-            recorded = True
-        return recorded
-
-    def _hand_over(self, thread):
+    def _hand_over(self, thread, request):
         """Gemini is unavailable: make sure a person has this thread on the board."""
         store = self.ops.case_store
         case = store.get_case(thread['case_id']) if thread['case_id'] else None
         if case and case['status'] == 'escalated':
             return
-        if not case or case['status'] != 'open':
+        if case and case['status'] == 'open' and case['issue_type'] == 'chat_thread':
+            book = {'issue_type': 'guest_chat', 'id': 'guest_chat_handover', 'version': 1}
+            case = store.promote_call(case['id'], thread['reservation_id'], thread['unit_id'], book)
+            thread['case_id'] = case['id']
+            self.ops.call_cases[thread['id']] = case['id']
+        elif not case or case['status'] != 'open':
             book = {'issue_type': 'guest_chat', 'id': 'guest_chat_handover', 'version': 1}
             case, _ = store.create_case(thread['reservation_id'], thread['unit_id'], book, thread['id'], 'chat')
             thread['case_id'] = case['id']
-        summary = 'The chat assistant could not answer; reply to the guest in their thread.'
+        # The board already communicates that this needs a person. Its headline should say what
+        # the guest needs, using only redacted words from the message that triggered the handoff.
+        title = issue_title(scrub(' '.join(str(request or '').split()), thread['secrets']))
+        summary = f'{title}. Reply to the guest in their existing thread.'
         # A playbook that already reached its escalation step keeps its own team and priority.
         if self.ops.escalate_support_case(thread['id'], case['id'], summary)['ok']:
             return
-        store.escalate_case(case['id'], 'guest_communication', 'high', 'Reply to the guest chat', summary, summary)
+        store.escalate_case(case['id'], 'guest_communication', 'high', title, summary, summary)
 
     def _post(self, thread):
         """Copy the turns not yet on the case onto its thread, each one redacted."""

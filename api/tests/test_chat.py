@@ -3,7 +3,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from threading import RLock
+from threading import Event, RLock, Thread
 from unittest import mock
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'backend'))
 sys.path.insert(0,str(Path(__file__).resolve().parent))
@@ -80,13 +80,55 @@ class ChatTests(unittest.TestCase):
         result=self.chat.turn('rsv-unknown',None,'What is the wifi password?')
         self.assertFalse(result['ok']); self.assertEqual(self.seen,[])
 
-    def test_simple_answer_lands_in_done_today_without_the_password(self):
+    def test_simple_answers_stay_on_one_card_until_the_guest_ends_the_chat(self):
         self.script=[[call('get_wifi_credentials')],said('Network demo-net, password secret.')]
-        result=self.chat.turn('rsv-1',None,'What is the wifi password?')
-        self.assertTrue(result['resolved'])
+        first=self.chat.turn('rsv-1',None,'What is the wifi password?')
+        self.assertFalse(first['resolved'])
+        self.assertEqual(self.ops.handled_today()['items'],[])
+        self.script=[[call('get_reservation')],said('Check-out is at 11:00.')]
+        second=self.chat.turn('rsv-1',first['thread_id'],'And when is check-out?')
+        self.assertEqual(second['case_id'],first['case_id'])
+        self.assertEqual(len(self.store.active_cases()),1)
+        self.script=[said('You are welcome. Goodbye!')]
+        ended=self.chat.turn('rsv-1',first['thread_id'],"Thanks, that's all.")
+        self.assertTrue(ended['resolved'])
         items=self.ops.handled_today()['items']
-        self.assertEqual([item['text'] for item in items],['Wi-Fi details sent in the guest chat'])
+        self.assertEqual(len(items),1)
+        self.assertEqual(items[0]['id'],first['case_id'])
         self.assertNotIn('secret',self.staff_side())
+
+    def test_chat_is_live_on_the_board_while_the_assistant_is_working(self):
+        generating, release, result = Event(), Event(), {}
+        def slow_reply(contents, **kwargs):
+            generating.set()
+            release.wait(2)
+            return {'candidates':[{'content':{'role':'model','parts':said('I can help with that.')}}]}
+        self.chat.generate=slow_reply
+        worker=Thread(target=lambda: result.update(self.chat.turn('rsv-1',None,'Can you confirm my stay?')))
+        worker.start()
+        self.assertTrue(generating.wait(1))
+        live=self.ops.staff_cases()['cases']
+        self.assertEqual(len(live),1)
+        self.assertEqual((live[0]['issue_type'],live[0]['title'],live[0]['due']),
+                         ('chat_thread','Guest chat: live now','live chat'))
+        self.assertEqual(live[0]['history'][-1]['text'],'Can you confirm my stay?')
+        release.set(); worker.join(2)
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(result['resolved'])
+        case_id=result['case_id']
+        self.chat.generate=lambda contents,**kwargs:{'candidates':[{'content':{'role':'model','parts':said('Here is the follow-up.')}}]}
+        follow_up=self.chat.turn('rsv-1',result['thread_id'],'I have one more question.')
+        self.assertEqual(follow_up['case_id'],case_id)
+        self.assertEqual(len(self.store.active_cases()),1)
+        self.chat.generate=lambda contents,**kwargs:{'candidates':[{'content':{'role':'model','parts':said('Goodbye!')}}]}
+        ended=self.chat.turn('rsv-1',result['thread_id'],"That's all, goodbye.")
+        self.assertTrue(ended['resolved'])
+        self.assertEqual(ended['case_id'],case_id)
+        self.assertEqual(self.store.active_cases(),[])
+        completed=self.ops.handled_today()['items'][0]['case']
+        self.assertEqual(completed['title'],'Guest chat: completed')
+        spoken=[line['text'] for line in completed['history']]
+        self.assertLess(spoken.index('Can you confirm my stay?'),spoken.index('I can help with that.'))
 
     def test_no_credential_reaches_case_events_or_traces(self):
         thread=None
@@ -113,10 +155,25 @@ class ChatTests(unittest.TestCase):
     def test_gemini_outage_hands_the_thread_to_a_person(self):
         def down(contents,**kwargs): raise TimeoutError()
         self.chat.generate=down
-        result=self.chat.turn('rsv-1',None,'Hallo, die Heizung ist kalt und ich bin nicht sicher, was ich tun kann.')
+        result=self.chat.turn('rsv-1',None,"Hello, I'm having an issue with the bathroom.")
         self.assertTrue(result['ok']); self.assertTrue(result['escalated'])
-        self.assertTrue(result['reply'].startswith('Danke'))
-        self.assertEqual(self.ops.staff_cases()['cases'][0]['holder'],'person')
+        self.assertTrue(result['reply'].startswith('Thank'))
+        case=self.ops.staff_cases()['cases'][0]
+        self.assertEqual(case['holder'],'person')
+        self.assertEqual(case['title'],'Bathroom issue')
+        self.assertNotIn('not solved',case['title'])
+        self.store.retitle_ticket(result['case_id'],'Reply to the guest chat')
+        self.assertEqual(self.ops.staff_case(result['case_id'])['case']['title'],case['title'])
+
+    def test_model_supplies_a_short_handoff_summary_and_can_refine_it(self):
+        self.script=[[call('handoff_guest_request',summary='Bathroom plumbing issue')],said('A colleague will follow up here.')]
+        first=self.chat.turn('rsv-1',None,"Hello, I'm having an issue with the bathroom.")
+        self.assertTrue(first['escalated'])
+        self.assertEqual(self.ops.staff_case(first['case_id'])['case']['title'],'Bathroom plumbing issue')
+        self.script=[[call('handoff_guest_request',summary='Bathroom sink leaking')],said('I have added that detail.')]
+        second=self.chat.turn('rsv-1',first['thread_id'],'The sink is leaking under the cabinet.')
+        self.assertEqual(second['case_id'],first['case_id'])
+        self.assertEqual(self.ops.staff_case(first['case_id'])['case']['title'],'Bathroom sink leaking')
 
     def test_chat_case_reads_as_a_chat_and_a_phone_case_as_a_call(self):
         from datetime import datetime, timedelta, timezone
