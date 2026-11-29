@@ -279,6 +279,10 @@ class CaseStore:
             ticket = connection.execute('SELECT * FROM tickets WHERE id=?', (ticket_id,)).fetchone()
             return self._row(ticket), True
 
+    def retitle_ticket(self, case_id, title):
+        with self._connect() as connection:
+            connection.execute('UPDATE tickets SET title=?,updated_at=? WHERE case_id=?', (title, now(), case_id))
+
     def advance_ticket(self, case_id, by):
         """Move a ticket one step forward: open → in_progress → resolved. Resolving closes the case."""
         timestamp = now()

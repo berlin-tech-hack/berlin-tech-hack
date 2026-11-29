@@ -125,6 +125,10 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(handoff['case']['status'],'escalated')
         self.assertEqual((handoff['ticket']['team'],handoff['ticket']['priority']),('guest_communication','normal'))
         self.assertTrue(any(case['id']==handoff['case']['id'] and case['holder']=='person' for case in self.ops.staff_cases()['cases']))
+        # The ticket was opened without the request; naming it afterwards must reach the card, on one line.
+        named=self.ops.handoff_question('call-one','Money back for a day\nwithout hot water.')
+        self.assertEqual((named['created'],named['ticket']['title']),(False,'Money back for a day without hot water'))
+        self.assertTrue(any(case['title']=='Money back for a day without hot water' for case in self.ops.staff_cases()['cases']))
 
     def test_resolved_wifi_journey(self):
         started=self.ops.start_case('call-one','wifi')
