@@ -32,6 +32,8 @@ def err(msg, code=None, **details):
     result.update(details)
     return result
 
+HANDOFF_TITLE='Answer the guest question'
+
 class Operations:
     def __init__(self, repo, snapshot_date, case_store=None, sender=send_sms):
         self.repo=repo; self.sender=sender; self.texted=set()
@@ -337,7 +339,7 @@ class Operations:
     def clear_answer_pending(self,call_id):
         self.pending_answers.pop(call_id,None)
 
-    def handoff_question(self,call_id):
+    def handoff_question(self,call_id,request=''):
         """Create the safe catch-all when no reviewed workflow or answer applies."""
         booking=self._booking(call_id)
         if not booking: return err('Verify the guest first.',code='verification_required')
@@ -345,6 +347,8 @@ class Operations:
         self.pending_answers.pop(call_id,None)
         current=self.case_store.get_case(self.call_cases.get(call_id,''))
         book={'issue_type':'guest_question','id':'guest_question_handover','version':1}
+        # The model writes this from the guest's words, so it is cut short and kept to one line before it becomes a card title.
+        wanted=' '.join(str(request or '').split())[:90].rstrip('.'); first=(booking.get('guest') or {}).get('firstName') or 'The guest'
         case=self._promote(current,booking,book)
         if case:
             created=True
@@ -355,9 +359,9 @@ class Operations:
         else:
             case,created=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],book,call_id)
         ticket,ticket_created=self.case_store.escalate_case(
-            case['id'],'guest_communication','normal','Answer the guest question',
+            case['id'],'guest_communication','normal',wanted or HANDOFF_TITLE,
             'Review the redacted call transcript and reply with verified information.',
-            'The voice assistant could not safely resolve this request; Guest Communication must follow up.',
+            f"{first} asked the assistant for this. It is a person's decision, so the assistant promised a follow-up and nothing else.",
         )
         case=self.case_store.get_case(case['id']); self.call_cases[call_id]=case['id']
         return {'ok':True,'created':created,'ticket_created':ticket_created,'case':self._public_case(case),
