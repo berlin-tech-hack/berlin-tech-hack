@@ -31,6 +31,7 @@ flowchart TB
     Detect["detectors.py: 4 ClickHouse SQL detectors"] --> Rules["rules.py: deterministic rules,<br/>Gemini only classifies event text"]
     Replay["Replay bar: POST /api/events"] --> Rules
     Rules --> Board
+  Board -. known building cause .-> Ops
   end
   CH[("ClickHouse<br/>Arbio data, case_events, agent_traces")]
   SQ[("SQLite<br/>cases, tasks, board, outbox")]
@@ -43,6 +44,7 @@ flowchart TB
 
 - ClickHouse holds the imported dataset and the analytics: detectors, event history, agent traces.
 - SQLite (`api/state/cases.sqlite3`) holds mutable workflow state: cases, tasks, decisions, messages, outbox.
+- The layers feed each other: when Layer 3 knows why a building has no hot water, the Layer 1 agent tells a guest who reports it the cause and the time (`api/backend/incidents.py`). It never takes a decision that costs money.
 - One Python server (`api/backend/mcp_server.py`) serves both the MCP tools for the voice agent and the HTTP API for the staff board.
 
 ## Setup and run
@@ -114,7 +116,7 @@ Staff HTTP API, served by `api/backend/mcp_server.py`. Local callers only; brows
 | `POST /api/voice/token` | Start a browser call from the guest thread: `reservation_id` of a current stay. Binds a new call id to that booking server-side and returns `url`, `token` and `call_id`; the token dispatches the agent (`AGENT_NAME`), which skips `verify_guest` and greets the guest by first name |
 | `POST /api/cases/:id/reply` | Staff reply into the guest thread; `sms: true` also texts the guest through Vonage |
 | `POST /api/events` | `{replay: "next"}` plays the next scripted event, or `{case_id, text}` injects one |
-| `POST /api/replay/reset` | Reset the replayed day |
+| `POST /api/replay/reset` | Reset the replayed day and remove the cases opened by calls and chats |
 
 ## MCP tool reference
 
@@ -130,8 +132,8 @@ Endpoint `http://127.0.0.1:8000/mcp` (streamable HTTP). Every call needs the bea
 | `get_lock_status` | none | Timestamped lock snapshot for the guest's access path |
 | `get_backup_key` | `case_id` | Backup key-box, only at the access playbook's backup step |
 | `search_knowledge` | `query` | Up to three scoped knowledge summaries; records an answered call or opens a follow-up when none match |
-| `handoff_guest_question` | none | Catch-all Guest Communication ticket for a verified request without a reviewed workflow |
-| `start_support_case` | `issue_type` | Open or resume a case, returns the next step |
+| `handoff_guest_question` | `request` | Guest Communication ticket for a verified request that needs a person, such as compensation. `request` says what the guest wants in a few words and becomes the card's title |
+| `start_support_case` | `issue_type` | Open or resume a case, returns the next step. When the board already holds a building-wide cause for this problem, it returns that cause to tell the guest and opens no case |
 | `record_case_step` | `case_id`, `step_id`, `outcome`, `notes` | Record an allowed outcome, returns the next step |
 | `resolve_case` | `case_id`, `resolution` | Close a confirmed fix |
 | `escalate_case` | `case_id`, `summary` | One ticket routed to a team and priority |

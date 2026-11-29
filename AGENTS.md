@@ -24,4 +24,5 @@ A working demo beats a well-built one. Before writing anything, ask whether the 
 - `api/voice-agent`: the LiveKit voice agent. It answers phone calls and the browser call from the guest thread; `POST /api/voice/token` in the backend starts the browser call, already bound to the guest's booking.
 - `frontend`: the staff case board (Vite, React, bun). `src/guest` is the guest's phone for the demo: chat and voice call. "Guest beside the board" in the sidebar shows both at once for recording.
 - `api/backend/playbooks.py` and `rules.py`: what to do in a case. Playbooks are the steps the agent may take with a guest; rules change tickets when an event arrives. Change behaviour there, not in prompts.
+- `api/backend/incidents.py`: a building-wide cause the board already knows is what the agent tells a guest who reports it, before any playbook starts.
 - `TODO.md`: what is left for the MVP. `README.md`: setup and run.
