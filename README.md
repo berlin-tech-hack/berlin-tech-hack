@@ -16,15 +16,7 @@ The AI talks and drafts. It does not decide. Every step the agent can take comes
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  Guest["Guest: phone or chat"] --> Agent["Voice agent (LiveKit, Gradium)<br/>Chat (Gemini)"]
-  Agent -->|MCP, guest-scoped tools| Ops["Backend: 6 playbooks"]
-  Ops -->|SMS| Vonage["Vonage"]
-  Ops --> Board["Staff board (React)<br/>Gemini copilot"]
-  Detect["ClickHouse detectors<br/>+ rule engine"] --> Board
-  Board -. known building cause .-> Ops
-```
+<img width="1006" height="2207" alt="image" src="https://github.com/user-attachments/assets/a05207b7-5922-4331-b647-39e9bdd99c2a" />
 
 The full diagram, data stores and request flow are in [docs/architecture.md](docs/architecture.md).
 

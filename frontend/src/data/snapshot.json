@@ -1788,12 +1788,14 @@
   {
    "t": "09:06",
    "text": "Check-in time answered in Italian",
-   "flat": "Hofgarten Classic 3"
+   "flat": "Hofgarten Classic 3",
+   "case": "S14"
   },
   {
    "t": "Fri 21:06",
    "text": "Late arrival confirmed",
-   "flat": "Lindenhof Studio 11"
+   "flat": "Lindenhof Studio 11",
+   "case": "S02"
   }
  ],
  "upcoming": [

@@ -202,7 +202,7 @@ const file = z.object({
   now: z.string(),
   teams: z.object({ gc: z.string(), pm: z.string(), gx: z.string() }),
   cases: z.array(rawCase).min(1),
-  handled: z.array(z.object({ t: z.string(), text: z.string(), flat: z.string() })),
+  handled: z.array(z.object({ t: z.string(), text: z.string(), flat: z.string(), case: caseId.optional() })),
   watching: z.array(z.object({ title: z.string(), rule: z.string() })),
   upcoming: z.array(z.object({ t: z.string(), case: caseId, text: z.string() })),
 })
@@ -226,6 +226,7 @@ export function parse(input: unknown): Result<Snapshot, InvalidSnapshot> {
   const dangling = [
     ...data.cases.flatMap((c) => c.relatedIds.filter((id) => !known.has(id)).map((id) => `${c.id} is related to unknown case ${id}`)),
     ...data.upcoming.filter((e) => !known.has(e.case)).map((e) => `event at ${e.t} is for unknown case ${e.case}`),
+    ...data.handled.filter((h) => h.case && !known.has(h.case)).map((h) => `handled "${h.text}" is for unknown case ${h.case}`),
   ]
   if (dangling.length > 0) return err(new InvalidSnapshot(dangling))
 
@@ -234,7 +235,7 @@ export function parse(input: unknown): Result<Snapshot, InvalidSnapshot> {
     day: data.now.split("·")[0]?.trim() ?? data.now,
     teams: data.teams,
     cases: data.cases,
-    handled: data.handled.map((h) => ({ id: null, at: h.t, text: h.text, flat: h.flat, case: null })),
+    handled: data.handled.map((h) => ({ id: h.case ?? null, at: h.t, text: h.text, flat: h.flat, case: null })),
     watching: data.watching,
     events: data.upcoming.map((e) => ({ at: e.t, caseId: e.case, text: e.text })),
   })

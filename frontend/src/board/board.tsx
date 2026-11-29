@@ -134,8 +134,9 @@ export function Board(props: {
         })}
         <Column name={LANE_NAMES.done} count={props.handled.length}>
           {props.handled.map((h) => {
-            const completed = h.case
-            return <CompletedCard key={h.id ?? h.at + h.text} item={h} onOpen={completed ? () => props.onOpen(completed.id) : null} />
+            // A bundled row has no completed case of its own; it opens the open case whose conversation holds the AI's answer.
+            const target = h.case?.id ?? (props.cases.some((c) => c.id === h.id) ? h.id : null)
+            return <CompletedCard key={h.id ?? h.at + h.text} item={h} onOpen={target ? () => props.onOpen(target) : null} />
           })}
         </Column>
       </div>
