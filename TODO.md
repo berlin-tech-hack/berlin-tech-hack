@@ -18,7 +18,7 @@ Partner technologies (**5 / 4 minimum**): **Gradium**, **ClickHouse**, **Google 
 
 All data comes from Arbio's official dataset (`api/data/*.json`). ClickHouse is the analytical/event/observability engine; SQLite (`api/backend/case_store.py`) is the transactional case/task/reply store (mirrored to ClickHouse `case_events`).
 
-- [ ] **Ingest all Arbio datasets into ClickHouse** (`api/backend/ingest.py`): add queryable tables for `cleaning_and_repairs`, `conversations`, `people`, and `emails` alongside existing `reservations`, `units`, `properties`, `knowledge`, `smart_lock_devices`, `reservation_access_codes`, and `reservation_entry_guides`.
+- [x] **Ingest all Arbio datasets into ClickHouse** (`api/backend/ingest.py`): add queryable tables for `cleaning_and_repairs`, `conversations`, `people`, and `emails` alongside existing `reservations`, `units`, `properties`, `knowledge`, `smart_lock_devices`, `reservation_access_codes`, and `reservation_entry_guides`.
 - [ ] **Add ClickHouse event & agent observability tables**: `case_events` (all case/ticket/message/rule events) and `agent_traces` (tool calls, Gemini copilot calls, latency, rule triggers — replaces Langfuse natively inside ClickHouse).
 - [ ] **Upgrade case store for multi-team tasks & seeding** (`api/backend/case_store.py`):
   - Add `tasks` table (multiple tasks per case across `pm` / `gx` / `gc`, with `state`, `owner`, `rule_id`), `scope` (`reservation` | `unit` | `building`), `related_case_ids`, and `found_by` (`guest` | `ai`).

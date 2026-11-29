@@ -49,6 +49,24 @@ def replace_core_tables(client,raw):
         print(f'{table}: {len(rows)} rows')
 
 
+STAFF = {'cleaning_and_repairs':('cleaning_and_repairs.json','jobId'),'conversations':('conversations.json','id'),
+         'people':('people.json','_id'),'emails':('emails.json','id')}
+
+
+def replace_staff_tables(client,raw):
+    # Never granted to arbio_reader: these hold guest emails and internal notes the voice agent must not see.
+    for table,(filename,id_key) in STAFF.items():
+        stage=table+'_staging'
+        client.command(f'DROP TABLE IF EXISTS {stage}')
+        client.command(f'CREATE TABLE {stage} (id String, reservation_id String, unit_id String, payload String) ENGINE=MergeTree ORDER BY id')
+        rows=[[str(r[id_key]),str(r.get('reservationResourceId') or ''),str(r.get('unitResourceId') or ''),json.dumps(r,ensure_ascii=False)] for r in raw[filename]]
+        client.insert(stage,rows,column_names=['id','reservation_id','unit_id','payload'])
+        client.command(f'CREATE TABLE IF NOT EXISTS {table} AS {stage}')
+        client.command(f'EXCHANGE TABLES {table} AND {stage}')
+        client.command(f'DROP TABLE {stage}')
+        print(f'{table}: {len(rows)} rows')
+
+
 def replace_archive(client,raw):
     # Archive all files exactly as parsed; not exposed to the MCP reader.
     client.command('DROP TABLE IF EXISTS source_snapshot_staging')
@@ -93,7 +111,9 @@ def main():
     if args.download: download()
     raw=load_snapshot()
     client=db(False)
-    if not args.guest_scoped_only: replace_core_tables(client,raw)
+    if not args.guest_scoped_only:
+        replace_core_tables(client,raw)
+        replace_staff_tables(client,raw)
     locks=raw['smart_locks.json']
     replace_guest_scoped_table(client,'smart_lock_devices',locks['devices'])
     replace_guest_scoped_table(
