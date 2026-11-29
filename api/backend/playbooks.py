@@ -323,3 +323,218 @@ def render_step(book, index, context):
         'instruction': step['instruction'].format(**values),
         'allowed_outcomes': list(step['allowed_outcomes']),
     }
+
+
+# --- Operating policy -------------------------------------------------------
+# Plain data for the staff copilot and the rule engine. Everything here is
+# quoted from Arbio's own material; where the material gives no number the
+# field says so instead of guessing, so nobody quotes an invented limit.
+
+HOW = 'HOW_WE_WORK.md'
+PROPS = 'api/data/properties.json'
+
+# One table for all playbooks: HOW_WE_WORK states a single response target per priority.
+SLA_TARGETS = {
+    'urgent': 'at once',
+    'high': 'within 2 hours',
+    'medium': 'the same working day',
+    'low': 'within 24 hours',
+}
+
+# Property facts that drive per-owner rules. Keyed by resourceId; other ids resolve in _property().
+PROPERTIES = {
+    'prp-0efd576848a5': {
+        'name': 'Lindenhof', 'id_reference': 'PRP-9010', 'pms_id': '7001.7101', 'city': 'Berlin',
+        'owner_repair_limit_eur': 300,
+        'owner_repair_source': f'{PROPS} prp-0efd576848a5 operationalInfo.notes: "Wants a call BEFORE any repair over 300 EUR. Smaller stuff just do and send invoice."',
+    },
+    'prp-2907a8a99479': {'name': 'Kanalblick', 'id_reference': 'PRP-9020', 'pms_id': '7001.7102', 'city': 'Berlin'},
+    'prp-2a58d584daf5': {'name': 'Hofgarten Residenz', 'id_reference': 'PRP-9030', 'pms_id': '7002.7103', 'city': 'Wien'},
+    'prp-6ba760f356ae': {
+        'name': 'Stadtbahnbogen', 'id_reference': 'PRP-9040', 'pms_id': '7002.7104', 'city': 'Wien',
+        'owner_notice_before_entry': True,
+    },
+}
+
+# Scope "default" is what the problem normally affects; "wider" says what makes it bigger.
+POLICY = {
+    'wifi': {
+        'scope': {'default': 'unit', 'wider': []},
+        'teams': ['Guest Communication', 'Property Management', 'technician'],
+        'process_documented': True,
+        'sources': [f'{HOW} template 8'],
+    },
+    'heating': {
+        'scope': {
+            'default': 'unit',
+            'wider': [
+                {'to': 'building', 'when': 'the unit is on central heating or central hot water of the building (e.g. Lindenhof front building, run by HV Brandl; Hofgarten) and neighbours are affected',
+                 'source': f'api/data/units.json technical.heating; {PROPS} bld-c4dd6b9eba2c; {HOW} template 11'},
+            ],
+        },
+        'teams': ['Guest Communication', 'Property Management', 'technician', 'Guest Experience', 'building management (building-wide)'],
+        'process_documented': True,
+        'sources': [f'{HOW} templates 7 and 11'],
+    },
+    'access': {
+        'scope': {
+            'default': 'reservation',
+            'wider': [
+                {'to': 'unit', 'when': 'the lock or keypad itself is faulty, so the next guest is affected too', 'source': f'{HOW} template 6 (job stays open until the key is back)'},
+                {'to': 'building', 'when': 'the house door or garage gate is the problem', 'source': f'{HOW} template 11; {PROPS} Kanalblick building notes'},
+            ],
+        },
+        'teams': ['Guest Communication', 'Property Management', 'cleaning partner', 'Guest Experience', 'technician (locksmith)'],
+        'process_documented': True,
+        'sources': [f'{HOW} template 6'],
+    },
+    'cleaning': {
+        'scope': {
+            'default': 'reservation',
+            'wider': [
+                {'to': 'unit', 'when': 'the unit is unusable, so a move is needed and the empty flat is blocked', 'source': f'{HOW} templates 9 and 10'},
+            ],
+        },
+        'teams': ['Guest Communication', 'cleaning partner', 'Guest Experience', 'Property Management'],
+        'process_documented': True,
+        'sources': [f'{HOW} template 9'],
+    },
+    'broken_item': {
+        'scope': {
+            'default': 'unit',
+            'wider': [
+                {'to': 'building', 'when': 'neighbours are affected or water comes from the ceiling, or it is the lift, house door, water or power', 'source': f'{HOW} template 11'},
+            ],
+        },
+        'teams': ['Guest Communication', 'Property Management', 'technician', 'owner', 'cleaning partner'],
+        'process_documented': True,
+        'sources': [f'{HOW} template 7'],
+    },
+    'noise': {
+        'scope': {
+            'default': 'reservation',
+            'wider': [
+                {'to': 'building', 'when': 'the source is a shared area or neighbours complain repeatedly (Hofgarten: two complaints and the owner gets a letter)', 'source': f'{PROPS} prp-2a58d584daf5 operationalInfo.notes'},
+            ],
+        },
+        # HOW_WE_WORK lists noise under "Not covered here"; teams below come from property notes.
+        'teams': ['Guest Communication', 'Property Management'],
+        'process_documented': False,
+        'sources': [f'{HOW} "Not covered here"', f'{PROPS} prp-2a58d584daf5'],
+    },
+}
+
+REPAIR_ISSUES = ('wifi', 'heating', 'access', 'broken_item')
+
+PRECEDENTS = (
+    {'decision': '15% of the stay refunded for mould', 'issue_types': ['cleaning', 'broken_item'], 'amount': '15%',
+     'source': 'api/data/conversations.json eb53c29a-c778-4610-a5b8-d6fec4f1af17 (rsv-85d630daec9b)'},
+    {'decision': 'one night refunded for slow wifi', 'issue_types': ['wifi'], 'amount': 'one night (97 EUR)',
+     'source': 'api/data/conversations.json 4c726bfa-34c1-46d7-ad9c-886981bc891e (rsv-b4009559be7f); 97 EUR from arbio-bbh-2026/docs/tmp/observations.json'},
+    {'decision': '20 EUR refunded for a dirty arrival', 'issue_types': ['cleaning'], 'amount': '20 EUR',
+     'source': 'api/data/conversations.json 00209919-63b1-445d-acae-6cf252065e4e (rsv-35ac6d10e753)'},
+    {'decision': 'cold night: Guest Communication left the gesture to Guest Experience; the guest later asked for 40% and no amount was decided', 'issue_types': ['heating'], 'amount': None,
+     'source': 'api/data/conversations.json fea2743b-3344-4fac-a236-d5e7261a718a'},
+)
+
+GUARDRAILS = (
+    'Never ask a guest to wait without saying until when.',
+    'Technicians do not promise guests dates or money; only the case owner does.',
+    'No answer from the guest is not a yes; do not treat silence as consent.',
+    'Announce every visit during a stay; nobody enters if the guest says no.',
+    'Fix first, compensate second; a refund alone does not close a case.',
+    'Never repeat steps the guest already tried.',
+    'Never reveal internal notes (owner remarks, codes, staff names or costs) to the guest.',
+)
+
+
+def _property(property_id):
+    pid = str(property_id or '').strip()
+    if not pid:
+        return None
+    for key, prop in PROPERTIES.items():
+        # Units carry the property's pmsId as a prefix, so a unit's pmsId resolves too.
+        if pid in (key, prop['id_reference'], prop['pms_id']) or pid.startswith(prop['pms_id'] + '.'):
+            return {'resourceId': key, **prop}
+    return None
+
+
+def _approval_rules(issue_type, prop):
+    rules = []
+    if issue_type in REPAIR_ISSUES:
+        limit = prop.get('owner_repair_limit_eur') if prop else None
+        rules.append({
+            'id': 'owner_approval_repair',
+            'text': (f'Call the owner via Property Management before any repair over {limit} EUR; smaller repairs go ahead and are invoiced.'
+                     if limit else
+                     "Repairs above the agreed budget, or any change to the building or flat, need the owner's written consent via Property Management; owners talk only to Property Management."),
+            'limit_eur': limit,
+            'limit_source': prop['owner_repair_source'] if limit else 'no per-property limit in the data',
+            'source': f'{HOW} "Rules that hold for most cases" and template 7 step 5',
+        })
+        if limit:
+            rules.append({
+                'id': 'owner_consent_written_general',
+                'text': "Repairs above the agreed budget, or any change to the building or flat, need the owner's written consent via Property Management.",
+                'limit_eur': None,
+                'source': f'{HOW} "Rules that hold for most cases"',
+            })
+    if issue_type in ('heating', 'broken_item') and (not prop or prop['city'] == 'Berlin'):
+        rules.append({
+            'id': 'technician_weekend_surcharge',
+            'text': 'Haustechnik Kowalczyk (Berlin heating and plumbing) charges 180 EUR call-out plus hours at the weekend; check it against the owner limit before approving a same-day visit.',
+            'limit_eur': None,
+            'cost_eur': 180,
+            'source': 'api/data/people.json b70fe5232d0d2703da973a5d',
+        })
+    if issue_type == 'heating':
+        rules.append({
+            'id': 'building_emergency_spend_decision',
+            'text': 'If a building emergency has no plan after 60 minutes, the Property Management lead decides about spending money or a move.',
+            'limit_eur': None,
+            'source': f'{HOW} template 11 step 5 (limits not set yet)',
+        })
+    if prop and prop.get('owner_notice_before_entry'):
+        rules.append({
+            'id': 'owner_notice_before_entry',
+            'text': 'Tell the owner (Herr Lechner, same building) before anybody, such as a technician or pest control, enters the flat.',
+            'limit_eur': None,
+            'source': f'{PROPS} prp-6ba760f356ae operationalInfo.notes',
+        })
+    rules.append({
+        'id': 'compensation_authority',
+        'text': 'Guest Communication decides within set limits; above them Guest Experience approves; very large cases need senior people and Finance. A bad-review threat does not change the amount.',
+        'limit_eur': None,
+        'cap': 'not in the data',
+        'precedents': [p for p in PRECEDENTS if issue_type in p['issue_types']],
+        'source': f'{HOW} "Rules that hold for most cases"',
+    })
+    return rules
+
+
+def policy_for(issue_type, property_id=None):
+    """Return scope, teams, SLA, approval rules and guest-wording guardrails as plain JSON data.
+
+    Returns None for an unknown issue type. property_id may be a property resourceId,
+    idReference, pmsId, or a unit's pmsId; an unknown property simply gets no per-owner limit.
+    """
+    book = playbook(issue_type)
+    if not book:
+        return None
+    key = book['issue_type']
+    entry = POLICY[key]
+    prop = _property(property_id)
+    return {
+        'issue_type': key,
+        'playbook_id': book['id'],
+        'property': {'id': prop['resourceId'], 'name': prop['name']} if prop else None,
+        'scope': {'default': entry['scope']['default'], 'wider': [dict(w) for w in entry['scope']['wider']]},
+        'teams': list(entry['teams']),
+        'process_documented': entry['process_documented'],
+        'default_priority': book['escalation']['priority'],
+        'sla': dict(SLA_TARGETS),
+        'sla_source': f'{HOW} "Rules that hold for most cases"',
+        'approval_rules': _approval_rules(key, prop),
+        'guardrails': list(GUARDRAILS),
+        'sources': list(entry['sources']),
+    }
