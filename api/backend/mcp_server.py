@@ -330,6 +330,10 @@ def board_event(request,body):
 
 @staff_route('/api/replay/reset',method='POST',locked=False)
 def replay_reset(request,body):
+    # A second take of the demo must not resume the first take's call or chat, so the day's live cases go with the board.
+    with lock:
+        store.clear(); chat.threads.clear(); voice.calls.clear()
+        for kept in (ops.call_cases,ops.pending_answers,ops.incidents_told): kept.clear()
     return replay.reset()
 
 def report(traces):
