@@ -369,7 +369,7 @@ class Operations:
         case=self.case_store.get_case(case['id']); self.call_cases[call_id]=case['id']
         return {'ok':True,'created':created,'ticket_created':ticket_created,'case':self._public_case(case),
                 'ticket':{key:ticket[key] for key in ('id','team','priority','status','title')},
-                'message':'A Guest Communication ticket is open. Tell the guest the team will follow up; do not claim a live transfer.'}
+                'message':'A Guest Communication ticket is open. In one short sentence, tell the guest the team will follow up; offer nothing else and do not claim a live transfer.'}
 
     def _workflow_ready(self):
         return self.case_store is not None
@@ -440,8 +440,8 @@ class Operations:
             self.case_store.resolve_case(case['id'],f"Known building problem explained to {first} {where}")
             self.call_cases[call_id]=case['id']
             self.incidents.told(incident,first,where)
-        instruction=(f"This is already known and is not a fault in the guest's flat: {incident['cause']}. Tell the guest exactly that, "
-                     'apologise that nobody told them earlier, and say the team is on it. Do not troubleshoot and do not open a ticket.')
+        instruction=(f"This is already known and is not a fault in the guest's flat: {incident['cause']}. Tell the guest that in one short sentence "
+                     'and apologise in a second that nobody told them. Two sentences, nothing more. Do not troubleshoot and do not open a ticket.')
         return {'ok':True,'created':False,'known_incident':{'cause':incident['cause'],'board_case':incident['case_id']},
                 'next_step':None,'guest_instruction':instruction,'note':instruction}
 
