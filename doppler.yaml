@@ -1,0 +1,3 @@
+setup:
+  project: arbio
+  config: dev
