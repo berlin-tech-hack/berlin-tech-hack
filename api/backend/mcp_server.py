@@ -3,6 +3,7 @@ import logging
 import os
 import secrets
 import telemetry
+from copilot import Copilot, StaffData
 from threading import RLock
 from mcp.server.fastmcp import FastMCP, Context
 from starlette.requests import Request
@@ -183,6 +184,11 @@ def cases_feed(request):
 def case_feed(request):
     return ops.staff_case(request.path_params['case_id'],timezone_name())
 
+@staff_route('/api/cases/{case_id}/copilot')
+def case_copilot(request):
+    # Returns at once; Gemini runs in a background thread so the shared lock is never held for seconds.
+    return copilot.copilot(request.path_params['case_id'])
+
 @staff_route('/api/cases/{case_id}/advance',method='POST')
 def case_advance(request,body):
     return ops.advance_staff_case(request.path_params['case_id'],body.get('by'),timezone_name())
@@ -229,6 +235,8 @@ if __name__=='__main__':
     board=BoardStore(CASE_DB)
     seeded=board.seed(BOARD_SNAPSHOT,ids_resolver(repo),log)
     log.info('Board: %s',f'seeded {seeded} cases from {BOARD_SNAPSHOT}' if seeded else 'cases already stored')
+    # The copilot is staff-side and reads the staff-only tables; the phone agent keeps the reader client.
+    copilot=Copilot(repo,StaffData(db(False)),board,store,ZoneInfo(timezone_name()),snapshot)
     log.info('Starting MCP at http://127.0.0.1:%s/mcp (snapshot %s, cases %s)',os.getenv('MCP_PORT','8000'),snapshot,CASE_DB)
     try: server.run(transport='streamable-http')
     finally: client.close()
