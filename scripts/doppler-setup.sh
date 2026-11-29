@@ -184,7 +184,7 @@ finish() {
 # Replace the example below. Set TOTAL_STAGES to match the stages you write.
 # ──────────────────────────────────────────────────────────────────────────
 
-TOTAL_STAGES=6
+TOTAL_STAGES=5
 
 PROJECT=arbio
 CONFIG=dev
@@ -246,14 +246,6 @@ fi
 say "Linked $ROOT to $PROJECT / $CONFIG."
 note "bash run-mcp.sh and bash api/voice-agent/run.sh now start with these keys."
 warn "Keep CH_PASSWORD, CH_READER_PASSWORD and MCP_API_TOKEN out of Doppler: setup.sh makes them per machine."
-pause
-
-stage "Gemini key (copilot, guest chat, event classifier)"
-say "The free tier allows only 20 requests a day per model, so use a key with billing enabled."
-open_url "https://aistudio.google.com/apikey"
-step "Create an API key, or pick the existing one, in a project that has billing set up."
-step "Copy the key. Press Enter below to skip if a teammate already stored one."
-share GEMINI_API_KEY "Paste the Gemini API key:"
 pause
 
 stage "Vonage keys (texts to guests)"
