@@ -16,6 +16,7 @@ from board import BoardStore, KINDS, ids_resolver, person
 from case_store import CaseStore
 from chat import Chat
 from config import BOARD_SNAPSHOT, CASE_DB, DATA, db, required
+from incidents import KnownIncidents
 from operations import Operations
 from repository import Repository
 from staff_http import allowed_origins, foreign_origin, json_object
@@ -348,6 +349,7 @@ if __name__=='__main__':
     ops=Operations(repo,snapshot,store)
     board=BoardStore(CASE_DB)
     seeded=board.seed(BOARD_SNAPSHOT,ids_resolver(repo),log)
+    ops.incidents=KnownIncidents(board,repo,ZoneInfo(timezone_name()))
     log.info('Board: %s',f'seeded {seeded} cases from {BOARD_SNAPSHOT}' if seeded else 'cases already stored')
     # Own clients: the detectors run outside the lock, beside tool calls that use the shared reader.
     reader,staff=db(),db(False)
