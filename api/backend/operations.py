@@ -37,6 +37,8 @@ class Operations:
         self.snapshot_at=parsed
         self.snapshot_date=parsed.date()
         self.case_store=case_store; self.sessions={}; self.attempts={}; self.chats=set()
+        # A resumed case was opened by an earlier call, so the store alone cannot say where this call's spoken turns go.
+        self.call_cases={}
     def verify(self, call_id, booking_reference, last_name):
         if call_id in self.sessions and self.sessions[call_id][1]>time.monotonic():
             return err('Already verified for this call; cannot switch reservations.')
@@ -291,6 +293,7 @@ class Operations:
         if not chain: return err('Apartment data unavailable.',code='apartment_unavailable')
         profile=chain[0].get('profile') or {}; wifi=profile.get('wifiDetails') or {}
         case,created=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],book,call_id,'chat' if call_id in self.chats else None)
+        self.call_cases[call_id]=case['id']
         context={'ssid':wifi.get('ssid'),'router_location':wifi.get('routerLocation')}
         next_step=render_step(book,case['current_step'],context) if case['status']=='open' else None
         if case['status']=='escalated':

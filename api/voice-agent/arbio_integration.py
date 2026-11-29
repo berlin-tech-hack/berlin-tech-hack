@@ -1,6 +1,10 @@
 """Drop-in integration for the existing LiveKit Python agent."""
+import json
+import logging
 import os
-import uuid
+import queue
+import threading
+import urllib.request
 from pathlib import Path
 from livekit.agents import mcp, inference
 from dotenv import load_dotenv
@@ -68,8 +72,11 @@ Do not claim to have contacted a person, transferred a call, made a booking, cha
 sent an email, or completed work that a tool result does not explicitly confirm.
 Ask whether the suggested solution worked. Do not invent details or read tool names aloud.'''
 
-def arbio_tools():
-    url=os.getenv('ARBIO_MCP_URL','http://127.0.0.1:8000/mcp')
+def mcp_url():
+    return os.getenv('ARBIO_MCP_URL','http://127.0.0.1:8000/mcp')
+
+def arbio_tools(call_id):
+    url=mcp_url()
     token=os.environ['MCP_API_TOKEN']
     return [mcp.MCPToolset(id='arbio-tools',mcp_server=mcp.MCPServerHTTP(
         url,transport_type='streamable_http',allowed_tools=[
@@ -77,7 +84,34 @@ def arbio_tools():
             'get_guest_access_instructions','get_lock_status','get_backup_key','search_knowledge',
             'start_support_case','record_case_step','resolve_case','escalate_case',
             'queue_guest_update','get_case_status','send_guest_sms',
-        ],headers={'Authorization':'Bearer '+token,'X-Arbio-Call-Id':uuid.uuid4().hex}))]
+        ],headers={'Authorization':'Bearer '+token,'X-Arbio-Call-Id':call_id}))]
 
 def arbio_llm():
     return inference.LLM(model=os.getenv('ARBIO_LLM_MODEL','google/gemini-3.8-flash'))
+
+class TurnPoster:
+    """Send each spoken turn to the staff board in order, off the audio loop; the backend holds them until the call has a case."""
+    def __init__(self,call_id,base=None,token=None):
+        self.url=(base or mcp_url().rsplit('/mcp',1)[0])+f'/api/calls/{call_id}/turns'
+        self.token=token or os.environ['MCP_API_TOKEN']
+        self.queue=queue.Queue()
+        threading.Thread(target=self._run,daemon=True).start()
+
+    def add(self,role,text):
+        if role in ('user','assistant') and text and text.strip():
+            self.queue.put(('guest' if role=='user' else 'assistant',text))
+
+    def _run(self):
+        while True:
+            role,text=self.queue.get()
+            self.post(role,text)
+            self.queue.task_done()
+
+    def post(self,role,text):
+        request=urllib.request.Request(self.url,data=json.dumps({'role':role,'text':text}).encode(),method='POST',
+                                       headers={'Content-Type':'application/json','Authorization':'Bearer '+self.token})
+        try:
+            with urllib.request.urlopen(request,timeout=5) as response: return json.loads(response.read())
+        except Exception as exc:
+            # A missed transcript line must never end the call; the case steps are recorded by the tools anyway.
+            logging.getLogger('arbio-turns').warning('Turn not posted: %s',type(exc).__name__)

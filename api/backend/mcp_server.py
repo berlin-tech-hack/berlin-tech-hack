@@ -19,6 +19,7 @@ from config import BOARD_SNAPSHOT, CASE_DB, DATA, db, required
 from operations import Operations
 from repository import Repository
 from staff_http import allowed_origins, foreign_origin, json_object
+from voice import Voice
 
 logging.basicConfig(level=logging.INFO)
 log=logging.getLogger('arbio-mcp')
@@ -245,6 +246,16 @@ def case_message(request,body):
     if board.has(case_id): return board.add_message(case_id,person(body.get('who')),kind,text,ZoneInfo(timezone_name()))
     return ops.add_case_message(case_id,person(body.get('who')),kind,text,timezone_name())
 
+# The phone worker knows its call id, not the case id a tool call creates later; the token keeps a browser tab from speaking for a call.
+@staff_route('/api/calls/{call_id}/turns',method='POST')
+def call_turn(request,body):
+    call_id=request.path_params['call_id']
+    if not secrets.compare_digest(request.headers.get('authorization',''),'Bearer '+required('MCP_API_TOKEN')):
+        return {'ok':False,'error':'Unauthorized voice worker.','code':'unauthorized'}
+    if len(call_id)!=32 or any(c not in '0123456789abcdef' for c in call_id):
+        return {'ok':False,'error':'Missing or invalid call identifier.','code':'invalid_request'}
+    return voice.turn(call_id,body.get('role'),body.get('text'))
+
 @staff_route('/api/cases/{case_id}/reply',method='POST')
 def case_reply(request,body):
     case_id,text,by=request.path_params['case_id'],message_text(body.get('text')),person(body.get('by')) or 'Staff'
@@ -296,6 +307,7 @@ if __name__=='__main__':
     # The copilot is staff-side and reads the staff-only tables; the phone agent keeps the reader client.
     copilot=Copilot(repo,StaffData(db(False)),board,store,ZoneInfo(timezone_name()),snapshot)
     chat=Chat(ops,lock,timezone_name())
+    voice=Voice(ops,timezone_name())
     log.info('Starting MCP at http://127.0.0.1:%s/mcp (snapshot %s, cases %s)',os.getenv('MCP_PORT','8000'),snapshot,CASE_DB)
     try: server.run(transport='streamable-http')
     finally: client.close()
