@@ -7,7 +7,8 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     proxy: {
-      "/api": "http://127.0.0.1:8000",
+      // Overridable so a worktree can run against its own backend without touching the main one on 8000.
+      "/api": process.env.ARBIO_API_TARGET ?? "http://127.0.0.1:8000",
     },
   },
   resolve: {

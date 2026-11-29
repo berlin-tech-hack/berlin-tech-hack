@@ -6,6 +6,7 @@ import type { ClockMinutes } from "@/domain/clock"
 import type { Decision } from "@/domain/decision"
 
 import { CaseView } from "./case-view"
+import type { SendReply } from "./reply-dock"
 
 /**
  * The place where a case is worked on: one case with the whole width, and the board one click back.
@@ -19,6 +20,7 @@ import { CaseView } from "./case-view"
  * @param props.onDecide - Called with the decision when the person takes one.
  * @param props.onUndo - Called when the person takes the decision back.
  * @param props.onTick - Saves a task as done or open again, or null when ticks are not saved.
+ * @param props.onReply - Sends a reply through the backend, or null when replies stay on screen.
  */
 export function CaseScreen(props: {
   readonly c: Case
@@ -30,6 +32,7 @@ export function CaseScreen(props: {
   readonly onDecide: (decision: Decision) => void
   readonly onUndo: () => void
   readonly onTick: ((taskId: string, done: boolean) => void) | null
+  readonly onReply: SendReply | null
 }) {
   return (
     // The card itself does not scroll, so the close button stays in its corner while the case scrolls inside.
@@ -38,7 +41,7 @@ export function CaseScreen(props: {
         <XIcon />
       </Button>
       <div className="flex h-full flex-col overflow-auto px-10 pt-8">
-        <CaseView c={props.c} related={props.related} teams={props.teams} now={props.now} decision={props.decision} onDecide={props.onDecide} onUndo={props.onUndo} onTick={props.onTick} />
+        <CaseView c={props.c} related={props.related} teams={props.teams} now={props.now} decision={props.decision} onDecide={props.onDecide} onUndo={props.onUndo} onTick={props.onTick} onReply={props.onReply} />
       </div>
     </article>
   )
