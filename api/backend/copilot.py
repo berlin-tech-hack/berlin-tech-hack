@@ -310,7 +310,9 @@ class Copilot:
             where = relation(ids['unit_id']) if other_id != case_id else None
             if where:
                 doc = self.board.case(other_id, self.zone)
-                found.append({'id': other_id, 'title': doc.get('title'), 'flat': doc.get('flat'), 'relation': where, 'urgency': doc.get('urgency')})
+                # The title alone says a neighbour has a problem; the summary and cause say whether it is this guest's problem too.
+                found.append({'id': other_id, 'title': doc.get('title'), 'flat': doc.get('flat'), 'relation': where, 'urgency': doc.get('urgency'),
+                              'summary': doc.get('summary'), 'known_cause': (doc.get('shared') or {}).get('cause')})
         for row in self.store.active_cases():
             where = relation(row['unit_id']) if row['id'] != case_id else None
             if where:
