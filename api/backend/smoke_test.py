@@ -29,6 +29,7 @@ async def main():
             assert {
                 'verify_guest','get_reservation','get_apartment','get_wifi_credentials',
                 'get_guest_access_instructions','get_lock_status','get_backup_key','search_knowledge',
+                'handoff_guest_question',
                 'start_support_case','record_case_step','resolve_case','escalate_case',
                 'queue_guest_update','get_case_status','send_guest_sms',
             }<=names,names

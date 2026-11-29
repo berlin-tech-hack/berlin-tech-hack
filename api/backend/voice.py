@@ -24,6 +24,11 @@ ISSUES = (
     ('wifi', re.compile(r"\b(?:wi-?fi|wifi|internet|wlan|router|network)\b.{0,60}" + FAILURE + r'|\b(?:no internet|kein internet|wlan geht nicht)\b', re.I)),
     ('broken_item', re.compile(r"\b(?:kettle|appliance|fridge|oven|dishwasher|washing machine|furniture|bed|shower|toilet|sink|amenity|item)\b.{0,60}" + FAILURE + r'|\b(?:broken|damaged|kaputt)\b.{0,40}\b(?:kettle|appliance|fridge|oven|dishwasher|furniture|bed|shower|toilet|sink|item)\b', re.I)),
 )
+HANDOFF = re.compile(
+    r"\b(?:human (?:support|agent)|colleague|team (?:will|can) follow up|need to (?:refer|escalate)|"
+    r"cannot safely answer|can['’]?t (?:answer|change|book|confirm)|unable to (?:answer|change|book|confirm))\b",
+    re.I,
+)
 
 
 def reported_issue(turns):
@@ -42,36 +47,87 @@ class Voice:
         self.ops, self.zone = ops, timezone_name
         self.calls = {}
 
+    def start(self,call_id):
+        """Create the dashboard record as soon as LiveKit accepts the call."""
+        self.calls.setdefault(call_id,{'turns':[],'posted':0})
+        return self.ops.start_call(call_id)
+
     def turn(self, call_id, role, text):
-        """Hold one spoken turn and post every held turn once the call has a case. Caller takes the shared lock."""
+        """Create the live call record, then safely attach spoken turns. Caller takes the shared lock."""
         kind, text = KINDS.get(role), ' '.join(str(text or '').split())[:4000]
         if not kind or not text:
             return {'ok': False, 'error': 'Send role guest or assistant and text.', 'code': 'invalid_request'}
         call = self.calls.setdefault(call_id, {'turns': [], 'posted': 0})
         call['turns'].append((kind, text))
-        # A second issue on the same call opens another case; turns from then on belong to it.
         case_id = self.ops.call_cases.get(call_id)
-        auto_started = False
         if not case_id:
-            issue = reported_issue(call['turns'])
-            if issue:
-                started = self.ops.start_case(call_id, issue)
-                if started.get('ok'):
-                    case_id = started['case']['id']
-                    auto_started = True
-                    log.info('Opened %s case from verified call transcript', issue)
+            started=self.start(call_id)
+            if not started.get('ok'): return started
+            case_id=started['case']['id']
+        auto_started = False
+        current=self.ops.case_store.get_case(case_id) if case_id and self.ops.case_store else None
+        # The dashboard sees the call immediately, while caller-provided text
+        # waits for verification so booking references are scrubbed before storage.
+        if not self.ops._booking(call_id):
+            return {'ok':True,'case_id':case_id,'posted':0,'held':len(call['turns']),'auto_started':False}
+        issue = reported_issue(call['turns'][call['posted']:])
+        # An answered information request or an unrelated catch-all handoff
+        # must not swallow a new supported problem later in the same call.
+        can_start=(not current or current['status']=='resolved' or current['issue_type']=='voice_call' or
+                   (current['status']=='escalated' and current['issue_type']!=issue))
+        if issue and can_start:
+            started = self.ops.start_case(call_id, issue)
+            if started.get('ok'):
+                case_id = started['case']['id']
+                current = self.ops.case_store.get_case(case_id)
+                auto_started = True
+                log.info('Opened %s case from verified call transcript', issue)
+        elif current and current['status']=='resolved':
+            # Do not append a new topic to a completed record. Hold it until a
+            # new read, problem, or handoff decides where those turns belong.
+            case_id=None
+        if (not case_id or (current and current['issue_type']=='voice_call')) and kind=='auto' and HANDOFF.search(text) and self.ops._booking(call_id):
+            handed=self.ops.handoff_question(call_id)
+            if handed.get('ok'):
+                case_id=handed['case']['id']; auto_started=True
+                current=self.ops.case_store.get_case(case_id)
+                log.info('Opened catch-all case from verified call handoff response')
+        if kind=='auto' and call_id in self.ops.pending_answers:
+            if current and current['status'] in ('open','escalated'):
+                self.ops.clear_answer_pending(call_id)
+            else:
+                answered=self.ops.record_answered_question(call_id)
+                if answered.get('ok'):
+                    case_id=answered['case']['id']; auto_started=True
+                    current=self.ops.case_store.get_case(case_id)
+                    log.info('Opened completed-information record from verified call')
         if not case_id:
             return {'ok': True, 'posted': 0, 'held': len(call['turns'])}
         case = self.ops.case_store.get_case(case_id)
         booking = self.ops.repo.booking(case['reservation_id']) or {}
         guest = (booking.get('guest') or {}).get('firstName') or 'Guest'
         secrets = booking_secrets(self.ops, case['reservation_id'])
-        posted = 0
+        posted = 0; answered = False
         for kind, line in call['turns'][call['posted']:]:
             for secret in secrets:
                 line = spelled(secret).sub(HIDDEN, line)
             result = self.ops.add_case_message(case_id, guest if kind == 'guest' else 'AI agent', kind, scrub(line, secrets), self.zone)
             if not result.get('ok'):
                 return result
+            answered = answered or kind == 'auto'
             call['posted'] += 1; posted += 1
+        if case['issue_type']=='voice_info' and case['status']=='open' and answered:
+            self.ops.case_store.resolve_case(case_id,'Guest question answered during the call.')
+            log.info('Recorded answered guest question from call transcript')
         return {'ok': True, 'case_id': case_id, 'posted': posted, 'auto_started': auto_started}
+
+    def end(self,call_id):
+        """Close an information-only call; unresolved workflows remain on the board."""
+        case_id=self.ops.call_cases.get(call_id)
+        case=self.ops.case_store.get_case(case_id) if case_id and self.ops.case_store else None
+        changed=False
+        if case and case['status']=='open' and case['issue_type'] in ('voice_call','voice_info'):
+            _,changed=self.ops.case_store.resolve_case(case_id,'Guest call completed.')
+        self.ops.clear_answer_pending(call_id)
+        self.calls.pop(call_id,None)
+        return {'ok':True,'case_id':case_id,'resolved':changed}

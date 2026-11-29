@@ -76,8 +76,12 @@ def _history(events, zone):
         at = _clock(event['created_at'], zone)
         kind, payload = event['event_type'], event['payload']
         if kind == 'case_started':
-            text = "Answered the guest's message and started the playbook." if chat else 'Answered the call, verified the booking and started the playbook.'
+            text = ('Call connected; waiting to identify the guest and request.' if payload.get('live_call') else
+                    "Answered the guest's message and started the playbook." if chat else
+                    'Answered the call, verified the booking and started the playbook.')
             lines.append({'at': at, 'who': 'AI agent', 'kind': 'auto', 'text': text})
+        elif kind == 'call_classified':
+            lines.append({'at': at, 'who': 'AI agent', 'kind': 'auto', 'text': f"Identified the request as {words(payload.get('issue_type')).lower()}."})
         elif kind == 'playbook_step':
             step = {'step': words(event['step_id']), 'outcome': words(payload.get('outcome')).lower(), 'notes': payload.get('notes') or ''}
             steps.append(step)
@@ -151,8 +155,12 @@ def board_case(detail, booking, flat, city, book, zone, now=None):
     else:
         priority, team, holder, action_label = (book or {}).get('escalation', {}).get('priority', 'normal'), None, 'ai', None
         headline = 'guest in the chat' if chat else 'guest on the phone'
-        next_action = f"{'In the chat' if chat else 'On the call'} with {guest['first']}: step {min(case['current_step'] + 1, total)} of {total}"
-        summary = f"The {'chat assistant' if chat else 'voice agent'} is working through the {issue} playbook with the guest."
+        if case['issue_type']=='voice_call':
+            next_action = 'Listen to the live call while the voice agent identifies what the guest needs'
+            summary = 'The voice agent is speaking with the guest. The booking and request will appear here as they are identified.'
+        else:
+            next_action = f"{'In the chat' if chat else 'On the call'} with {guest['first']}: step {min(case['current_step'] + 1, total)} of {total}"
+            summary = f"The {'chat assistant' if chat else 'voice agent'} is working through the {issue} playbook with the guest."
         reply = None
 
     return {
