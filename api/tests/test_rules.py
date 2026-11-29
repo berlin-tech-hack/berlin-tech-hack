@@ -92,6 +92,23 @@ class RuleTests(unittest.TestCase):
         self.replay.reset()
         self.assertEqual([self.replay.next()['changes'] for _ in range(4)],again)
 
+    def test_a_hazard_on_any_case_reaches_a_team_and_never_reads_as_fixed(self):
+        cases=self.board.working(ZONE)
+        self.assertEqual(rules.fallback_type("It's back, the water leak started again",cases['S09']),'hazard_reported')
+        self.assertEqual(rules.fallback_type('The noise is back',cases['S10']),'guest_followup')
+        self.replay.event('S04','Sarah: there is a smell of gas in the kitchen')
+        case=self.case('S04')
+        self.assertEqual((case['urgency'],case['due']),('Urgent','now'))
+        self.assertIn('pm',[t['team'] for t in case['tasks'] if t['rule_id']=='rule.hazard_needs_team_now'])
+
+    def test_one_guests_fix_does_not_close_a_building_case_with_other_flats_open(self):
+        self.replay.event('S01','Anna: the flat next door also has no heating')
+        self.assertEqual(self.case('S01')['real']['related'],['S12'])
+        self.replay.event('S01','Anna: it works again')
+        case=self.case('S01')
+        self.assertEqual((case['urgency'],case['due']),('Urgent','now'))
+        self.assertIn('Book the heating technician',[t['text'] for t in case['tasks'] if t['state']=='open'])
+
     def test_a_finding_attaches_to_the_case_of_its_flat_instead_of_a_new_one(self):
         self.findings=[lock_finding('unt-studio-11')]
         self.replay.seed_findings(); self.replay.seed_findings()

@@ -6,7 +6,7 @@ WIFI_PLAYBOOK = {
     'issue_type': 'wifi',
     'version': 1,
     'title': 'Wi-Fi connectivity',
-    'goal': 'Restore the verified guest’s connection without exposing credentials or opening equipment.',
+    'goal': 'Restore the verified guest’s connection without exposing other stays’ credentials or opening equipment.',
     'steps': (
         {
             'id': 'confirm_scope',
@@ -15,8 +15,9 @@ WIFI_PLAYBOOK = {
         },
         {
             'id': 'confirm_ssid',
-            'instruction': 'Ask the guest to open Wi-Fi settings and confirm the selected network is “{ssid}”. Never provide or request the Wi-Fi password.',
+            'instruction': 'Ask the guest to open Wi-Fi settings and confirm the selected network is “{ssid}”. If they need the password, give only the one get_wifi_credentials returns for this verified stay; never ask them to read a password aloud. If they switch to the right network, ask whether a webpage now loads: record switched_to_correct_ssid only if it does, otherwise cannot_connect.',
             'allowed_outcomes': ('correct_ssid', 'switched_to_correct_ssid', 'cannot_connect', 'ssid_unavailable'),
+            'terminal_actions': {'switched_to_correct_ssid': 'resolve'},
         },
         {
             'id': 'power_cycle_router',
@@ -66,6 +67,8 @@ HEATING_PLAYBOOK = {
             'id': 'heating_check_controls',
             'instruction': 'Ask the guest to check only normal user controls: confirm the thermostat is on and set above room temperature. They must not open the boiler, remove panels, bleed radiators, or perform gas or electrical work.',
             'allowed_outcomes': ('thermostat_adjusted', 'controls_already_on', 'controls_unavailable', 'error_displayed'),
+            # An error code needs a technician; waiting ten minutes on the phone will not clear it.
+            'terminal_actions': {'error_displayed': 'escalate'},
         },
         {
             'id': 'heating_retest',
@@ -166,7 +169,8 @@ CLEANING_PLAYBOOK = {
     ),
     'escalation': {'team': 'cleaning', 'priority': 'normal'},
     'routing_overrides': {
-        'pests_or_biohazard': {'priority': 'high'},
+        # The board's rules treat pests as Urgent and block the flat; the call ticket must not say less.
+        'pests_or_biohazard': {'priority': 'urgent'},
         'room_unusable': {'priority': 'high'},
         'whole_unit_unusable': {'team': 'guest_experience', 'priority': 'urgent'},
         'needs_relocation_review': {'team': 'guest_experience', 'priority': 'urgent'},
@@ -302,9 +306,14 @@ def escalation_policy(book, events):
     """Apply reviewed team/priority overrides from all recorded playbook outcomes."""
     policy = dict(book['escalation'])
     overrides = book.get('routing_overrides', {})
+    order = ('low', 'normal', 'high', 'urgent')
     for event in events:
         if event.get('event_type') == 'playbook_step':
-            policy.update(overrides.get(event.get('payload', {}).get('outcome'), {}))
+            override = dict(overrides.get(event.get('payload', {}).get('outcome'), {}))
+            # A later, milder outcome (a room unusable) must not undo an earlier urgent one (pests).
+            if order.index(override.get('priority', 'low')) < order.index(policy['priority']):
+                override.pop('priority', None)
+            policy.update(override)
     return policy
 
 

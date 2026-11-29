@@ -28,17 +28,22 @@ TEAMS = {'gc': 'Guest Communication', 'pm': 'Property Management', 'gx': 'Guest 
 SHARED_CAUSES = ('Heating', 'Internet', 'Access', 'Water', 'Power')
 
 # Checked in order: the first match wins. Device and provider events come first because
-# they also contain words ("back", "not") that read like a guest's message.
+# they also contain words ("back", "not") that read like a guest's message. A hazard comes
+# before "it is back" and "repaired": wrongly raising a case is safer than wrongly closing one.
+NET = r'(internet|wi-?fi|wlan|fibre|fiber|dsl|broadband|network)'
 KEYWORDS = (
     ('device_alert', r'\b(battery|keypad|not reachable|offline|sensor)\b'),
-    ('isp_outage', r'\b(outage|status page|provider|störung)\b'),
-    ('technician_offer', r'\b(surcharge|call.?out|can come)\b|\d{1,2}:\d{2}\b.*\bor\b.*\d{1,2}:\d{2}'),
+    # "Outage" alone also reads "power outage" or "Heizung Störung", which must not widen to an ISP fault.
+    ('isp_outage', rf'\b(status page|provider)\b|\b{NET}\b.*\b(outage|störung)|\b(outage|störung)\b.*\b{NET}\b'),
+    ('technician_offer', r'\b(surcharge|call.?out)\b|\d{1,2}:\d{2}\b.*\bor\b.*\d{1,2}:\d{2}'),
+    ('hazard_reported', r'\b(bugs?|bites|mou?ld|leak\w*|gas|smoke|sparks?|burning|runny nose|sick|fever|asthma|cough|injur\w*)\b'),
     ('guest_confirmed_fixed', r"\b(it is back|it's back|works again|working again|is fixed|all good now|funktioniert wieder)\b"),
     ('job_completed', r'\b(job (is )?done|completed|finished the job|repaired|has been replaced)\b'),
     ('second_unit_affected', r'\b(also|too|as well)\b.*\b(flat|apartment|neighbou?rs?|studio|loft|unit)\b'
                              r'|\b(flat|apartment|neighbou?rs?|studio|loft|unit)\b.*\b(also|too|as well)\b'),
-    ('hazard_reported', r'\b(bugs?|bites|mou?ld|leak|gas|smoke|sparks|runny nose|sick|fever|asthma|cough|injur\w*)\b'),
 )
+# "The noise is back" or "it's back, still cold" names the problem returning, not the fix.
+NOT_FIXED = r"\b(noise|loud|party|cold|broken|down|still|again and again|started)\b|\bnot\b|n't\b"
 
 CLASSIFY_SYSTEM = (
     'You sort one message or system event about an Arbio holiday-flat support case into exactly one type.\n'
@@ -54,11 +59,19 @@ CLASSIFY_SYSTEM = (
 )
 
 
-def fallback_type(text):
+def fallback_type(text, case=None):
     lowered = text.lower()
+    speaker = re.match(r'\s*(\w+)[^:]{0,39}:', text)
+    from_guest = bool(case and speaker and guest_named(case, speaker[1]))
     for event_type, pattern in KEYWORDS:
-        if re.search(pattern, lowered):
-            return event_type
+        if not re.search(pattern, lowered):
+            continue
+        # A guest proposing "14:00 or 16:00" is answering, not a technician's offer.
+        if event_type == 'technician_offer' and from_guest:
+            continue
+        if event_type == 'guest_confirmed_fixed' and re.search(NOT_FIXED, lowered):
+            continue
+        return event_type
     return 'guest_followup'
 
 
@@ -78,7 +91,7 @@ def classify(text, case, generate=gemini.generate, trace=None):
             raise ValueError(event_type)
         kind, source, detail = 'llm', 'gemini', {'type': event_type, **gemini.usage(response)}
     except Exception as exc:
-        event_type = fallback_type(text)
+        event_type = fallback_type(text, case)
         kind, source, detail = 'rule', 'keywords', {'type': event_type, 'gemini_error': type(exc).__name__}
     if trace is not None:
         trace.append({'kind': kind, 'name': 'classify_event', 'case_id': case['id'],
@@ -103,6 +116,12 @@ def duration(total):
 def first_guest(case):
     guests = case['doc']['real']['guests']
     return guests[0]['first'] if guests else 'the guest'
+
+
+def guest_named(case, who):
+    """The case's guest called who: 'Anna', 'anna' or 'Anna Müller' all name Anna."""
+    first = (who or '').split()[0].casefold() if (who or '').split() else ''
+    return next((g for g in case['doc']['real']['guests'] if g['first'].casefold() == first), None)
 
 
 def child(case):
@@ -216,8 +235,28 @@ def hazard_in_flat_then(case, event, board):
             'Property Management to block it until it is treated.')
 
 
+def hazard_elsewhere(case, event, board):
+    # Pests and Health have their own rule, and a sick child gets the hotel rule; any other hazard must still land with a team.
+    if case['doc'].get('cat') == 'Noise' and not mentions(event, r'\b(gas|smoke|fire|sparks?|burning|leak\w*|injur\w*|violen\w*|threat\w*)\b'):
+        # "The police came" on a noise case is the complaint confirmed, which has its own rule, not a danger in the flat.
+        return False
+    return case['doc'].get('cat') not in ('Pests', 'Health') and not child_unwell(case, event, board)
+
+
+def hazard_elsewhere_then(case, event, board):
+    name, flat = first_guest(case), case['doc']['flat']
+    report = f"{event['who']} reports: {said(event).rstrip('.')}" if event['who'] else event['text'].rstrip('.')
+    return ([('urgency', 'Urgent'), ('due', 'now'),
+             ('fact', 'Evidence', f"{report} ({event['t']})"),
+             ('task', 'gc', f'Call {name} now: check everyone is safe, leave the flat if there is gas, smoke or fire'),
+             ('task', 'pm', f'On call: check the reported danger at {flat} now')],
+            f'{report}: safety comes before the repair: {{urgency}}, due now, Guest Communication to call {name}, '
+            'Property Management on call to check it.')
+
+
 def noise_confirmed(case, event, board):
-    return case['doc'].get('cat') == 'Noise'
+    # An apology or "we turned it down" is the guest settling it, not confirming the complaint.
+    return case['doc'].get('cat') == 'Noise' and not mentions(event, r'\b(sorry|apologi[sz]e|turned (it )?down|quiet now)\b')
 
 
 def noise_confirmed_then(case, event, board):
@@ -226,7 +265,7 @@ def noise_confirmed_then(case, event, board):
     return ([('due', 'before 18:00'),
              ('task', 'gc', f'Remind {name} of the house rules before tonight'),
              ('task', 'pm', f'Tell {owner} what happened before building management does')],
-            f'{name} confirms {what}, and a second loud night would reach the owner again: due before 18:00 so the group '
+            f'{name} confirms {what}, and a second loud night would reach the owner again: due {{due}} so the group '
             f'hears the house rules before tonight, Property Management to brief {owner}.')
 
 
@@ -269,7 +308,14 @@ def isp_outage_then(case, event, board):
 
 def fixed_then(case, event, board):
     name = first_guest(case)
-    return ([('set_urgency', 'Low'), ('due', 'within 24 h'), ('done', 'pm', f"{name}, {event['t']}"),
+    # A provider outage ends for the whole building at once; any other building-wide cause may still hit the other flats.
+    if case['scope'] == 'building' and not case['doc'].get('shared'):
+        building = case['doc'].get('building')
+        return ([('task', 'pm', f'Check the other flats in {building} before closing'),
+                 ('task', 'gc', f'Thank {name} and say we are checking the rest of the building')],
+                f'{name} confirms it works again, but the case covers all of {building}: {{urgency}}, '
+                'Property Management to check the other flats before the case closes.')
+    return ([('set_urgency', 'Low'), ('set_due', 'within 24 h'), ('done', 'pm', f"{name}, {event['t']}"),
              ('task', 'gc', f'Thank {name}, offer compensation within the limits and close the case')],
             f'{name} confirms it works again: {{urgency}}, the open Property Management checks closed, and the case is '
             'ready to close once Guest Communication has offered compensation (a case closes only when the guest is told).')
@@ -291,11 +337,12 @@ def lock_battery_then(case, event, board):
     name, eta = first_guest(case), arrival(case)
     level = re.search(r'(\d+)\s?%', event['text'])
     by = f'before {eta}' if eta else 'now'
+    night = ', when only the night phone works' if eta and not 7 * 60 <= minutes(eta) < 20 * 60 else ''
     return ([('urgency', 'Urgent'), ('due', by), ('fact', 'Battery alert', f"{level[1] + '%' if level else 'critical'} at {event['t']}"),
              ('task', 'pm', f'On call: change the lock batteries {by}'),
              ('task', 'gc', f'Brief the night phone: {name} may need the key box backup')],
             f"The lock reports {level[1] + '%' if level else 'a critical battery'} and {name} checks in"
-            f"{' at ' + eta if eta else ''}, when only the night phone works: {{urgency}}, due {by}, "
+            f"{' at ' + eta if eta else ''}{night}: {{urgency}}, due {{due}}, "
             'Property Management on call to change the batteries.')
 
 
@@ -310,13 +357,19 @@ def lockout_then(case, event, board):
              ('task', 'gc', f'Call {name} now and give the key box backup'),
              ('task', 'pm', f'On call: go to {flat} with the spare keys'),
              ('task', 'gx', f'If there is no way in, offer {name} another flat')],
-            f"{name}'s code reached the keypad at {event['t']} but the lock did not answer, so {name} is likely locked out"
+            (f"{name}'s code reached the keypad at {event['t']} but the lock did not answer" if mentions(event, r'\bcode\b')
+             else f"The lock stopped answering at {event['t']}") + f", so {name} is likely locked out"
             f'{night}: {{urgency}}, due now, the night phone to give the key box backup, Property Management on call with '
             'the spare keys, Guest Experience to offer another flat if needed.')
 
 
+def second_unit(case, event, board):
+    return case['doc'].get('cat') in SHARED_CAUSES
+
+
 def second_unit_then(case, event, board):
-    others = neighbours(case, board)
+    # Only the same kind of fault can share a cause; a noise or mould case next door is not part of it.
+    others = [other for other in neighbours(case, board) if other['doc'].get('cat') == case['doc'].get('cat')]
     building = case['doc'].get('building')
     return ([('scope', 'building'), ('urgency', 'High'), ('link', [o['id'] for o in others]),
              ('task', 'pm', f'Call the building management: {building} may share one cause')],
@@ -332,6 +385,7 @@ RULES = (
     {'id': 'rule.guest_waiting_escalates', 'on': ('guest_followup',), 'when': guest_waiting, 'then': guest_waiting_then},
     {'id': 'rule.child_unwell_hotel', 'on': ('guest_followup', 'hazard_reported'), 'when': child_unwell, 'then': child_unwell_then},
     {'id': 'rule.hazard_blocks_flat', 'on': ('hazard_reported',), 'when': hazard_in_flat, 'then': hazard_in_flat_then},
+    {'id': 'rule.hazard_needs_team_now', 'on': ('hazard_reported',), 'when': hazard_elsewhere, 'then': hazard_elsewhere_then},
     {'id': 'rule.noise_before_tonight', 'on': ('guest_followup', 'hazard_reported'), 'when': noise_confirmed, 'then': noise_confirmed_then},
     {'id': 'rule.technician_offer_needs_owner', 'on': ('technician_offer',), 'when': always, 'then': offer_then},
     {'id': 'rule.isp_outage_widens_to_building', 'on': ('isp_outage',), 'when': always, 'then': isp_outage_then},
@@ -339,7 +393,7 @@ RULES = (
     {'id': 'rule.job_done_ask_guest', 'on': ('job_completed',), 'when': always, 'then': job_done_then},
     {'id': 'rule.lock_battery_before_arrival', 'on': ('device_alert',), 'when': lock_battery, 'then': lock_battery_then},
     {'id': 'rule.lockout_backup_now', 'on': ('device_alert',), 'when': lockout, 'then': lockout_then},
-    {'id': 'rule.second_unit_widens_to_building', 'on': ('second_unit_affected',), 'when': always, 'then': second_unit_then},
+    {'id': 'rule.second_unit_widens_to_building', 'on': ('second_unit_affected',), 'when': second_unit, 'then': second_unit_then},
 )
 
 
@@ -378,7 +432,8 @@ def apply(case, effects, rule_id, board):
             changed('urgency', doc['urgency'], effect[1]); doc['urgency'] = effect[1]
         elif kind == 'set_urgency':
             changed('urgency', doc['urgency'], effect[1]); doc['urgency'] = effect[1]
-        elif kind == 'due':
+        # Once a case is due now, only a confirmed fix may relax it (set_due); a later rule must not push it back.
+        elif kind == 'due' and doc['due'] != 'now' or kind == 'set_due':
             changed('due', doc['due'], effect[1]); doc['due'] = effect[1]
         elif kind == 'scope' and SCOPES.index(effect[1]) > SCOPES.index(case['scope']):
             changed('scope', case['scope'], effect[1]); case['scope'] = effect[1]
@@ -409,7 +464,7 @@ def apply(case, effects, rule_id, board):
 def explain(text, diff, case):
     linked = f", linked to {', '.join(diff['linked'])}" if diff.get('linked') else ''
     return (text.replace('{urgency}', urgency_words(diff, case['doc'])).replace('{scope}', scope_words(diff, case))
-            .replace('{linked}', linked))
+            .replace('{linked}', linked).replace('{due}', case['doc']['due']))
 
 
 def scope_words(diff, case):
@@ -432,7 +487,7 @@ def event_message(case, text, who=None):
     split = re.fullmatch(r'([^:]{1,40}):\s+(.+)', text, re.S)
     if who is None:
         who, text = (split[1], split[2]) if split else ('', text)
-    guest = next((g for g in case['doc']['real']['guests'] if g['first'] == who), None)
+    guest = guest_named(case, who)
     if guest:
         # The waiting time was measured at the snapshot; once the guest writes again it is no longer the right figure.
         guest['wait'] = ''
