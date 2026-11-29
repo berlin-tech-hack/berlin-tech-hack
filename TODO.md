@@ -108,4 +108,4 @@ ClickHouse powers cross-stream analytical detection, event history, and agent ob
 - [x] **ClickHouse** — Full Arbio operational dataset, real-time SQL anomaly detectors, `case_events`, and `agent_traces` observability
 - [x] **Google DeepMind (Gemini)** — Layer 1 voice/chat agent, Layer 2 structured copilot drafts & tips, Layer 3 free-text event classification
 - [ ] **Aikido** — Automated security scanning & remediation on the repo
-- [ ] **Vonage** — SMS delivery from the voice agent & staff board (Wi-Fi credentials, backup access steps, ticket updates)
+- [x] **Vonage** — SMS delivery from the voice agent & staff board (Wi-Fi credentials, backup access steps, ticket updates)
