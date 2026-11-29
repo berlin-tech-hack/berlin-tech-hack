@@ -24,11 +24,13 @@ export function CaseCard(props: {
 }) {
   const { c, now } = props
   const isPill = Due.tier(c.due, now) === "now"
+  const liveCall = Due.isLiveCall(c.due)
   return (
     <button
       onClick={props.onOpen}
       className={cn(
-        "relative w-full rounded-card bg-card p-3.5 text-left ring-1 ring-border transition-shadow hover:ring-foreground/25",
+        "relative w-full rounded-card bg-card p-3.5 text-left ring-1 ring-border transition-[box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:ring-foreground/25",
+        liveCall && "live-call-card animate-live-card-in pe-14",
         props.landedAt !== null && "animate-landed",
       )}
     >
@@ -49,6 +51,12 @@ export function CaseCard(props: {
       {c.foundBy === "data" && (
         <span title="Found by AI" aria-label="Found by AI" className="absolute end-3.5 top-4 font-mono text-[0.5625rem] leading-none tracking-wider text-muted-foreground">
           AI
+        </span>
+      )}
+      {liveCall && (
+        <span className="absolute end-3.5 top-3.5 flex items-center gap-1.5 rounded-full bg-brand/55 px-2 py-1 text-[0.6875rem] font-medium leading-none">
+          <span className="live-call-dot size-1.5 rounded-full bg-foreground" aria-hidden="true" />
+          Live
         </span>
       )}
     </button>

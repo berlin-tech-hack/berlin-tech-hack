@@ -143,7 +143,10 @@ export function toCase(live: LiveCase): Case {
         waited: null,
       },
     ],
-    messages: live.history,
+    messages: live.history.map((message) => ({
+      ...message,
+      who: message.who === "AI agent" ? "Arbio Support" : message.who,
+    })),
     relatedIds: [],
     changes: [],
     evidence: [],
@@ -151,7 +154,7 @@ export function toCase(live: LiveCase): Case {
     reasoning: {
       why:
         live.holder === "ai"
-          ? "The voice agent is following the reviewed playbook step by step."
+          ? "Arbio Support is following the reviewed playbook step by step."
           : "The reviewed playbook ran out of safe steps with the guest.",
       steps: tried,
       rule: live.rule,
@@ -176,7 +179,7 @@ export function parseCases(body: unknown): ReadonlyArray<Case> {
   return parsed.data.cases.map(toCase)
 }
 
-/** Load every unresolved live case: calls the AI is on, and tickets waiting for a team. */
+/** Load every unresolved live case: active conversations and tickets waiting for a team. */
 export async function loadCases(
   signal?: AbortSignal
 ): Promise<ReadonlyArray<Case>> {

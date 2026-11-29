@@ -36,7 +36,7 @@ export function CaseScreen(props: {
 }) {
   return (
     // The card itself does not scroll, so the close button stays in its corner while the case scrolls inside.
-    <article className="relative h-full overflow-hidden rounded-card bg-card ring-1 ring-border">
+    <article className="animate-case-open relative h-full overflow-hidden rounded-card bg-card ring-1 ring-border">
       <Button size="icon-sm" variant="ghost" className="absolute end-3 top-3 z-10 bg-card" aria-label="Back to the board" onClick={props.onBoard}>
         <XIcon />
       </Button>

@@ -103,7 +103,13 @@ class StaffData:
         self.client = client
 
     def _rows(self, sql, params):
-        return [json.loads(row[0]) for row in self.client.query(sql, parameters=params).result_rows]
+        try:
+            return [json.loads(row[0]) for row in self.client.query(sql, parameters=params).result_rows]
+        except Exception as exc:
+            # A checkout upgraded before setup.sh re-imported the newer staff tables
+            # must still show the case and fallback copilot instead of returning HTTP 500.
+            log.warning('Staff dossier query unavailable: %s', type(exc).__name__)
+            return []
 
     def jobs(self, unit_id):
         return self._rows('SELECT payload FROM cleaning_and_repairs WHERE unit_id={id:String}', {'id': unit_id})

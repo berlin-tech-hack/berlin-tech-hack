@@ -53,6 +53,8 @@
   --radius-xl: calc(var(--radius) * 1.5);
   --radius-card: 1.25rem;
   --animate-landed: landed 1.6s ease-out;
+  --animate-live-card-in: live-card-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-case-open: case-open 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
   @keyframes landed {
     0%,
     40% {
@@ -60,6 +62,26 @@
     }
     100% {
       box-shadow: 0 0 0 3px transparent;
+    }
+  }
+  @keyframes live-card-in {
+    from {
+      opacity: 0;
+      transform: translateY(0.75rem) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  @keyframes case-open {
+    from {
+      opacity: 0;
+      transform: translateY(0.4rem) scale(0.992);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
     }
   }
 }
@@ -114,4 +136,54 @@
   letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--muted-foreground);
+}
+
+/* A live call should be noticeable without making the whole board visually noisy. */
+.live-call-card::after {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: 0 0 0 1px rgb(132 151 72 / 0.8);
+  content: "";
+  pointer-events: none;
+  animation: live-call-outline 2.2s ease-out infinite;
+}
+
+.live-call-dot {
+  animation: live-call-dot 1.5s ease-in-out infinite;
+}
+
+@keyframes live-call-outline {
+  0% {
+    box-shadow:
+      0 0 0 1px rgb(132 151 72 / 0.9),
+      0 0 0 0 rgb(132 151 72 / 0.35);
+  }
+  70%,
+  100% {
+    box-shadow:
+      0 0 0 1px rgb(132 151 72 / 0.55),
+      0 0 0 7px rgb(132 151 72 / 0);
+  }
+}
+
+@keyframes live-call-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.78);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-call-card,
+  .live-call-card::after,
+  .live-call-dot,
+  .animate-case-open {
+    animation: none;
+  }
 }

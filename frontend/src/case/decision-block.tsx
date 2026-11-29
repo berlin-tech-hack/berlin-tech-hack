@@ -68,7 +68,7 @@ export function DecisionBlock(props: {
   const { next, decision } = props
 
   if (next._tag === "Automatic") {
-    return <p className="text-sm text-muted-foreground">The AI is on it: {lowerFirst(next.label)}</p>
+    return <p className="text-sm text-muted-foreground">In progress: {lowerFirst(next.label)}</p>
   }
 
   if (decision) {

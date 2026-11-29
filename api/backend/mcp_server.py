@@ -65,28 +65,40 @@ def verify_guest(booking_reference: str, last_name: str, ctx: Context) -> dict:
 @telemetry.traced
 def get_reservation(ctx: Context) -> dict:
     """Get booking dates and listing for the verified guest in this call. No arguments needed."""
-    with lock: result=ops.reservation(access(ctx))
+    call_id=access(ctx)
+    with lock:
+        result=ops.reservation(call_id)
+        if result.get('ok'): ops.mark_answer_pending(call_id)
     log.info('get_reservation ok=%s',result.get('ok')); return result
 
 @server.tool()
 @telemetry.traced
 def get_apartment(ctx: Context) -> dict:
     """Get verified guest apartment name, city, Wi-Fi network and router location. Does not provide access codes."""
-    with lock: result=ops.apartment(access(ctx))
+    call_id=access(ctx)
+    with lock:
+        result=ops.apartment(call_id)
+        if result.get('ok'): ops.mark_answer_pending(call_id)
     log.info('get_apartment ok=%s',result.get('ok')); return result
 
 @server.tool()
 @telemetry.traced
 def get_wifi_credentials(ctx: Context) -> dict:
     """Return the exact Wi-Fi network and password only for the reservation verified in this call. Use when the verified guest asks for their Wi-Fi credentials; never reuse the result for another caller."""
-    with lock: result=ops.wifi_credentials(access(ctx))
+    call_id=access(ctx)
+    with lock:
+        result=ops.wifi_credentials(call_id)
+        if result.get('ok'): ops.mark_answer_pending(call_id,'Wi-Fi details given on the guest call')
     log.info('get_wifi_credentials ok=%s',result.get('ok')); return result
 
 @server.tool()
 @telemetry.traced
 def get_guest_access_instructions(ctx: Context) -> dict:
     """Return reservation-scoped primary entry instructions and eligible credentials after verification. Scheduled codes include their activation time. Never ask the guest to repeat a code aloud."""
-    with lock: result=ops.guest_access_instructions(access(ctx))
+    call_id=access(ctx)
+    with lock:
+        result=ops.guest_access_instructions(call_id)
+        if result.get('ok'): ops.mark_answer_pending(call_id)
     log.info('get_guest_access_instructions ok=%s',result.get('ok')); return result
 
 @server.tool()
@@ -106,9 +118,24 @@ def get_backup_key(case_id: str, ctx: Context) -> dict:
 @server.tool()
 @telemetry.traced
 def search_knowledge(query: str, ctx: Context) -> dict:
-    """Search reviewed guest-safe operational guidance within the verified guest's unit/building/property/city. Guidance may be incomplete; do not invent facts."""
-    with lock: result=ops.search(access(ctx),query)
-    log.info('search_knowledge matches=%s',len(result.get('matches',[]))); return result
+    """Search reviewed guest-safe operational guidance within the verified guest's unit/building/property/city. A safe answer is recorded in Done today; no match opens a Guest Communication follow-up. Do not invent facts."""
+    call_id=access(ctx)
+    with lock:
+        result=ops.search(call_id,query)
+        if result.get('ok'):
+            if result.get('matches'):
+                result['case_record']=ops.record_answered_question(call_id)
+            else:
+                result['handoff']=ops.handoff_question(call_id)
+    log.info('search_knowledge matches=%s case=%s',len(result.get('matches',[])),
+             ((result.get('case_record') or result.get('handoff') or {}).get('case') or {}).get('id')); return result
+
+@server.tool()
+@telemetry.traced
+def handoff_guest_question(ctx: Context) -> dict:
+    """Open a normal-priority Guest Communication ticket when a verified request has no reviewed playbook or requires a human action, such as changing a booking. Never use it before verification."""
+    with lock: result=ops.handoff_question(access(ctx))
+    log.info('handoff_guest_question ok=%s created=%s',result.get('ok'),result.get('created')); return result
 
 @server.tool()
 @telemetry.traced
@@ -247,6 +274,15 @@ def case_message(request,body):
     return ops.add_case_message(case_id,person(body.get('who')),kind,text,timezone_name())
 
 # The phone worker knows its call id, not the case id a tool call creates later; the token keeps a browser tab from speaking for a call.
+@staff_route('/api/calls/{call_id}/start',method='POST')
+def call_start(request,body):
+    call_id=request.path_params['call_id']
+    if not secrets.compare_digest(request.headers.get('authorization',''),'Bearer '+required('MCP_API_TOKEN')):
+        return {'ok':False,'error':'Unauthorized voice worker.','code':'unauthorized'}
+    if len(call_id)!=32 or any(c not in '0123456789abcdef' for c in call_id):
+        return {'ok':False,'error':'Missing or invalid call identifier.','code':'invalid_request'}
+    return voice.start(call_id)
+
 @staff_route('/api/calls/{call_id}/turns',method='POST')
 def call_turn(request,body):
     call_id=request.path_params['call_id']
@@ -261,6 +297,15 @@ def voice_token(request,body):
     url,key,secret=(os.getenv(name,'').strip() for name in ('LIVEKIT_URL','LIVEKIT_API_KEY','LIVEKIT_API_SECRET'))
     if not (url and key and secret): return {'ok':False,'error':'Voice calls are not set up on this backend.','code':'voice_unconfigured'}
     return browser_call(ops,body.get('reservation_id'),url,key,secret,os.getenv('AGENT_NAME') or 'arbio-python-agent')
+
+@staff_route('/api/calls/{call_id}/end',method='POST')
+def call_end(request,body):
+    call_id=request.path_params['call_id']
+    if not secrets.compare_digest(request.headers.get('authorization',''),'Bearer '+required('MCP_API_TOKEN')):
+        return {'ok':False,'error':'Unauthorized voice worker.','code':'unauthorized'}
+    if len(call_id)!=32 or any(c not in '0123456789abcdef' for c in call_id):
+        return {'ok':False,'error':'Missing or invalid call identifier.','code':'invalid_request'}
+    return voice.end(call_id)
 
 @staff_route('/api/cases/{case_id}/reply',method='POST')
 def case_reply(request,body):

@@ -48,9 +48,10 @@ class CaseStore:
                     updated_at TEXT NOT NULL,
                     resolved_at TEXT
                 );
-                CREATE UNIQUE INDEX IF NOT EXISTS one_active_case_per_issue
+                DROP INDEX IF EXISTS one_active_case_per_issue;
+                CREATE UNIQUE INDEX one_active_case_per_issue
                     ON cases(reservation_id, issue_type)
-                    WHERE status IN ('open', 'escalated');
+                    WHERE status IN ('open', 'escalated') AND issue_type != 'voice_call';
                 CREATE TABLE IF NOT EXISTS case_events (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
@@ -119,7 +120,11 @@ class CaseStore:
             connection.execute(
                 'INSERT INTO case_events(case_id,event_type,step_id,payload,created_at) VALUES (?,?,?,?,?)',
                 # Only a chat marks its channel, so every stored phone case keeps reading as a call.
-                (case_id, 'case_started', None, json.dumps({'call_id': call_id, **({'channel': channel} if channel else {})}), timestamp),
+                (case_id, 'case_started', None, json.dumps({
+                    'call_id': call_id,
+                    **({'channel': channel} if channel else {}),
+                    **({'live_call': True} if book['issue_type']=='voice_call' else {}),
+                }), timestamp),
             )
             created = connection.execute('SELECT * FROM cases WHERE id=?', (case_id,)).fetchone()
             return self._row(created), True
@@ -127,6 +132,36 @@ class CaseStore:
     def get_case(self, case_id):
         with self._connect() as connection:
             return self._row(connection.execute('SELECT * FROM cases WHERE id=?', (case_id,)).fetchone())
+
+    def bind_case(self, case_id, reservation_id, unit_id):
+        """Attach an initially anonymous live call to its verified stay."""
+        timestamp = now()
+        with self._connect() as connection:
+            connection.execute(
+                'UPDATE cases SET reservation_id=?,unit_id=?,updated_at=? WHERE id=?',
+                (reservation_id, unit_id, timestamp, case_id),
+            )
+        return self.get_case(case_id)
+
+    def promote_call(self, case_id, reservation_id, unit_id, book):
+        """Turn the one live-call record into its diagnosed support case."""
+        timestamp = now()
+        with self._connect() as connection:
+            row = connection.execute('SELECT * FROM cases WHERE id=?', (case_id,)).fetchone()
+            if not row:
+                raise CaseStoreError('case_not_found', 'Support case not found.')
+            if row['status'] != 'open' or row['issue_type'] != 'voice_call':
+                raise CaseStoreError('call_not_promotable', 'The live call already has a workflow.')
+            connection.execute(
+                '''UPDATE cases SET reservation_id=?,unit_id=?,issue_type=?,playbook_id=?,playbook_version=?,
+                   current_step=0,updated_at=? WHERE id=?''',
+                (reservation_id, unit_id, book['issue_type'], book['id'], book['version'], timestamp, case_id),
+            )
+            connection.execute(
+                'INSERT INTO case_events(case_id,event_type,step_id,payload,created_at) VALUES (?,?,?,?,?)',
+                (case_id, 'call_classified', None, json.dumps({'issue_type': book['issue_type']}), timestamp),
+            )
+        return self.get_case(case_id)
 
     def audit_access(self, call_id, reservation_id, action, resource_id):
         """Record that sensitive guest data was requested, never the value returned."""

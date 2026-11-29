@@ -9,7 +9,7 @@ from access_data import reservation_entry_guides
 from operations import Operations
 
 class FakeRepository:
-    r={'resourceId':'rsv-1','externalId':'123','channelReservationId':'ABC','unitResourceId':'unt-1','isCurrent':True,'lifecycleState':'checked_in','arrivalDate':'2026-11-27','departureDate':'2026-11-30','listingName':'Test studio','guest':{'firstName':'A','lastName':'Müller','phone':'private','email':'guest@example.test'}}
+    r={'resourceId':'rsv-1','externalId':'123','channelReservationId':'ABC','unitResourceId':'unt-1','isCurrent':True,'lifecycleState':'checked_in','arrivalDate':'2026-11-27','departureDate':'2026-11-30','listingName':'Test studio','guest':{'firstName':'A','lastName':'Müller','phone':'private','email':'guest@example.test'},'pricing':{'extras':[{'name':'Garage space','amount':30}]}}
     u={
         'resourceId':'unt-1','pmsId':'1.2.3.4','parent':'1.2.3',
         'profile':{'name':'Test studio','wifiDetails':{'ssid':'demo-net','password':'secret','routerLocation':'TV shelf'}},
@@ -26,9 +26,9 @@ class FakeRepository:
     def unit(self,uid): return self.u if uid=='unt-1' else None
     def parent(self,pms): return self.p.get(pms)
     def knowledge(self):
-        def article(id,scope,mode='include',revision=1):
-            return {'resourceId':id,'status':'published','aiEligible':True,'latestRevision':{'revision':revision,'title':'wifi heating','bodyMarkdown':'SECRET RAW'},'links':[{'resourceId':scope,'linkMode':mode}]}
-        return [article('kne-354d3eb61abf','prp-1'),article('kne-4ce8284acf81','unt-other'),article('kne-940f5a5a1162','cty-1',revision=99),article('kne-c8bca49063ac','prp-1','exclude')]
+        def article(id,scope,mode='include',revision=1,title='wifi heating'):
+            return {'resourceId':id,'status':'published','aiEligible':True,'latestRevision':{'revision':revision,'title':title,'bodyMarkdown':'SECRET RAW'},'links':[{'resourceId':scope,'linkMode':mode}]}
+        return [article('kne-354d3eb61abf','prp-1'),article('kne-4ce8284acf81','unt-other'),article('kne-940f5a5a1162','cty-1',revision=99),article('kne-c8bca49063ac','prp-1','exclude'),article('kne-68cf4ec7d881','unt-1',title='Kanalblick: garage')]
     def access_codes(self,reservation_id):
         return [{'resourceId':'code-1','reservationResourceId':reservation_id,'smartLockResourceId':'lock-1','code':'246810',
                  'validFrom':'2026-11-27T15:00:00+01:00','validUntil':'2026-11-30T11:00:00+01:00','status':'active'}]
@@ -55,6 +55,15 @@ class Tests(unittest.TestCase):
         data=self.ops.apartment('one'); self.assertEqual(data['wifi']['ssid'],'demo-net'); self.assertEqual(data['city'],'Berlin')
         self.assertNotIn('secret',str(data)); self.assertNotIn('private',str(self.ops.reservation('one')))
         hits=self.ops.search('one','wifi heating')['matches']; self.assertEqual([x['article_id'] for x in hits],['kne-354d3eb61abf']); self.assertNotIn('SECRET RAW',str(hits))
+        parking=self.ops.search('one','parking garage')['matches']; self.assertEqual(parking[0]['article_id'],'kne-68cf4ec7d881')
+        self.assertIn('includes a paid garage-space extra',parking[0]['guidance'])
+        original=FakeRepository.r['pricing']; FakeRepository.r['pricing']={'extras':[]}
+        try:
+            unbooked=self.ops.search('one','parking garage')['matches'][0]['guidance']
+            self.assertIn('does not show a parking-space extra',unbooked)
+            self.assertNotIn('remote',unbooked.casefold()); self.assertNotIn('space 17',unbooked.casefold())
+        finally:
+            FakeRepository.r['pricing']=original
     def test_credentials_and_lock_snapshot_require_verification(self):
         self.assertEqual(self.ops.wifi_credentials('one').get('code'),'verification_required')
         self.assertEqual(self.ops.guest_access_instructions('one').get('code'),'verification_required')
@@ -104,6 +113,18 @@ class WorkflowTests(unittest.TestCase):
         for step,outcome in steps:
             result=self.ops.record_case_step('call-one',case_id,step,outcome,'caller confirmed')
             self.assertTrue(result['ok'],result)
+
+    def test_answered_question_is_done_and_unknown_question_is_handed_over(self):
+        answered=self.ops.record_answered_question('call-one')
+        self.assertEqual(answered['case']['status'],'open')
+        self.store.resolve_case(answered['case']['id'],'Guest question answered during the call.')
+        resolved_day=datetime.fromisoformat(self.store.get_case(answered['case']['id'])['resolved_at']).date().isoformat()
+        self.assertTrue(any(item['id']==answered['case']['id'] for item in self.ops.handled_today(resolved_day)['items']))
+
+        handoff=self.ops.handoff_question('call-one')
+        self.assertEqual(handoff['case']['status'],'escalated')
+        self.assertEqual((handoff['ticket']['team'],handoff['ticket']['priority']),('guest_communication','normal'))
+        self.assertTrue(any(case['id']==handoff['case']['id'] and case['holder']=='person' for case in self.ops.staff_cases()['cases']))
 
     def test_resolved_wifi_journey(self):
         started=self.ops.start_case('call-one','wifi')
