@@ -7,6 +7,7 @@ import { effects, tasksAfter, type Decision } from "@/domain/decision"
 import { LANE_NAMES } from "@/domain/lane"
 
 import { Activity } from "./activity"
+import { Changes } from "./changes"
 import { CopilotPanel } from "./copilot"
 import { DecisionBlock } from "./decision-block"
 import { Details } from "./details"
@@ -109,6 +110,7 @@ export function CaseView(props: {
               ))}
               <DecisionBlock next={c.next} decision={decision} onDecide={props.onDecide} onUndo={props.onUndo} />
             </div>
+            <Changes changes={c.changes} />
             <Activity messages={history} justNow={outcome?.activity ?? null} />
           </div>
           <div className="space-y-8">

@@ -116,7 +116,14 @@ const guest = z
   }))
 
 const task = z
-  .object({ id: z.string().optional(), team, text: z.string(), state: z.enum(["open", "done"]), by: z.string().optional() })
+  .object({
+    id: z.string().optional(),
+    team,
+    text: z.string(),
+    state: z.enum(["open", "done"]),
+    by: z.string().optional(),
+    rule_id: z.string().nullable().optional(),
+  })
   .transform((t) => ({
     id: t.id ?? null,
     team: t.team,
@@ -124,7 +131,10 @@ const task = z
     state: t.state,
     by: t.by ?? null,
     handledByAi: /^AI/.test(t.by ?? ""),
+    ruleId: t.rule_id ?? null,
   }))
+
+const fact = z.tuple([z.string(), z.string()])
 
 const rawCase = z
   .object({
@@ -142,11 +152,16 @@ const rawCase = z
     tasks: z.array(task),
     plan: z.array(z.object({ text: z.string(), note: z.string(), state: z.enum(["done", "stuck"]) })).optional(),
     shared: z.object({ cause: z.string(), flats: z.array(z.string()) }).optional(),
-    facts: z.array(z.tuple([z.string(), z.string()])),
+    facts: z.array(fact),
     steps: z.array(z.string()),
     rule: z.string().optional(),
     sources: z.array(z.string()),
     draft: blankAsNull,
+    // Only the backend's board sends these; the bundled file has neither.
+    changes: z
+      .array(z.object({ at: z.string(), rule_id: z.string(), text: z.string(), step: z.number().int().nullable() }))
+      .optional(),
+    evidence: z.array(z.object({ rule_id: z.string(), title: z.string(), facts: z.array(fact) })).optional(),
     real: z.object({
       guests: z.array(guest),
       msgs: z.array(z.object({ t: z.string(), who: z.string(), kind: z.enum(["guest", "auto", "staff"]), text: z.string() })),
@@ -175,6 +190,8 @@ const rawCase = z
       facts: c.facts,
       reasoning: { why: c.next.why, steps: c.steps, rule: c.rule ?? null, sources: c.sources },
       draft: c.draft,
+      changes: (c.changes ?? []).map((ch) => ({ at: ch.at, ruleId: ch.rule_id, text: ch.text, step: ch.step })),
+      evidence: (c.evidence ?? []).map((e) => ({ ruleId: e.rule_id, title: e.title, facts: e.facts })),
     }
   })
 

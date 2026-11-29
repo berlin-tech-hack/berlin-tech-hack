@@ -1,6 +1,6 @@
 import { useMemo, useReducer } from "react"
 
-import { decideCase, loadBoard, tickTask } from "./api/board"
+import { decideCase, loadBoard, nextEvent, resetDay, tickTask } from "./api/board"
 import { advanceCase, loadCases } from "./api/cases"
 import { loadHandled, mergeHandled } from "./api/handled"
 import { sendReply } from "./api/reply"
@@ -26,21 +26,26 @@ const NOTHING_HANDLED: ReadonlyArray<Handled> = []
  */
 export function App({ snapshot: bundled }: { readonly snapshot: Snapshot }) {
   const [state, dispatch] = useReducer(reduce, initial)
-  const [board, refreshBoard] = usePolled(loadBoard, { snapshot: bundled, decisions: {}, saved: false })
+  const [board, refreshBoard] = usePolled(loadBoard, { snapshot: bundled, decisions: {}, saved: false, applied: 0 })
   const snapshot = board.snapshot
   // Without the backend a decision still works, but only in this tab.
   const decisions = board.saved ? board.decisions : state.decisions
   const [liveHandled, refreshHandled] = usePolled(loadHandled, NOTHING_HANDLED)
   const [liveCases, refreshCases] = usePolled(loadCases, NO_CASES)
   const handled = useMemo(() => mergeHandled(snapshot.handled, liveHandled), [snapshot.handled, liveHandled])
-  const now = clockAfter(snapshot.now, snapshot.events, state.applied)
+  // With the backend the day is replayed there, and its events are already in the cases; without it, in this tab.
+  const applied = board.saved ? board.applied : state.applied
+  const now = clockAfter(snapshot.now, snapshot.events, applied)
   // Live cases from the voice agent sit in front of the scripted snapshot cases, on the same board.
   const cases = useMemo(
-    () => [...liveCases, ...snapshot.cases.map((c) => withEvents(c, snapshot.events, state.applied))],
-    [snapshot, state.applied, liveCases],
+    () => [...liveCases, ...snapshot.cases.map((c) => (board.saved ? c : withEvents(c, snapshot.events, applied)))],
+    [snapshot, board.saved, applied, liveCases],
   )
-  // The card of the case the latest event belongs to glows once as the event lands.
-  const landed = state.applied > 0 ? (snapshot.events[state.applied - 1]?.caseId ?? null) : null
+  // The cards of the case the latest event belongs to, and of every case a rule changed because of it, glow once.
+  const latest = applied > 0 ? (snapshot.events[applied - 1]?.caseId ?? null) : null
+  const landed = latest
+    ? [latest, ...snapshot.cases.filter((c) => c.changes.some((ch) => ch.step === applied)).map((c) => c.id)]
+    : []
   const opened = state.view._tag === "Case" ? state.view : null
   const openCase = opened ? cases.find((c) => c.id === opened.id) : undefined
   const openIsLive = openCase ? liveCases.some((c) => c.id === openCase.id) : false
@@ -115,7 +120,7 @@ export function App({ snapshot: bundled }: { readonly snapshot: Snapshot }) {
               decisions={decisions}
               handled={handled}
               watching={snapshot.watching}
-              landed={landed ? { caseId: landed, step: state.applied } : null}
+              landed={landed.length > 0 ? { caseIds: landed, step: applied } : null}
               onOpen={(id) => dispatch({ _tag: "CaseOpened", id })}
             />
           )}
@@ -125,9 +130,12 @@ export function App({ snapshot: bundled }: { readonly snapshot: Snapshot }) {
             day={snapshot.day}
             start={snapshot.now}
             events={snapshot.events}
-            applied={state.applied}
-            onNext={() => dispatch({ _tag: "DayAdvanced", total: snapshot.events.length })}
-            onBack={() => dispatch({ _tag: "DayRewound" })}
+            applied={applied}
+            resets={board.saved}
+            onNext={() =>
+              board.saved ? nextEvent().finally(refreshBoard) : dispatch({ _tag: "DayAdvanced", total: snapshot.events.length })
+            }
+            onBack={() => (board.saved ? resetDay().finally(refreshBoard) : dispatch({ _tag: "DayRewound" }))}
           />
         )}
       </div>

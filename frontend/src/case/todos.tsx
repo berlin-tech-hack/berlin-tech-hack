@@ -3,6 +3,8 @@ import { cn } from "cn"
 import { Checkbox } from "@/components/ui/checkbox"
 import type { Task, TeamKey } from "@/domain/case"
 
+import { RulePill } from "./rule-pill"
+
 function byTeam(tasks: ReadonlyArray<Task>): ReadonlyArray<{ readonly team: TeamKey; readonly tasks: ReadonlyArray<Task> }> {
   const order = [...new Set(tasks.map((t) => t.team))]
   return order.map((team) => ({ team, tasks: tasks.filter((t) => t.team === team) }))
@@ -41,6 +43,11 @@ export function Todos(props: {
                 <span className="flex-1">
                   <span className={cn(task.state === "done" && "text-muted-foreground line-through")}>{task.text}</span>
                   {task.by && <span className="ms-1.5 text-xs text-muted-foreground">{task.by}</span>}
+                  {task.ruleId && (
+                    <span className="mt-1 block">
+                      <RulePill id={task.ruleId} />
+                    </span>
+                  )}
                 </span>
               </label>
             )

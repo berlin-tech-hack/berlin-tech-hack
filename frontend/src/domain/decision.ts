@@ -52,6 +52,7 @@ export function tasksAfter(c: Case, decision: Decision | null): ReadonlyArray<Ta
     state: "open",
     by: null,
     handledByAi: false,
+    ruleId: null,
   }
   return [...done, followUp]
 }
