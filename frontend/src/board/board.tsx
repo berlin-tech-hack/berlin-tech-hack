@@ -46,21 +46,18 @@ function Watching({ watching }: { readonly watching: ReadonlyArray<Watch> }) {
 function CompletedCard(props: { readonly item: Handled; readonly onOpen: (() => void) | null }) {
   const content = (
     <>
-      <div className="flex items-start gap-2.5">
-        <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full bg-brand text-[0.625rem] font-medium" aria-hidden="true">
-          ✓
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="text-sm leading-snug font-medium text-foreground">{props.item.text}</div>
-          <div className="mt-1.5 text-xs text-muted-foreground">
-            {props.item.flat} · {props.item.at}
-          </div>
-        </div>
+      {/* In the corner like the "AI" mark on open cards, so the text lines up with every other card on the board. */}
+      <span className="absolute end-3.5 top-3.5 grid size-4 place-items-center rounded-full bg-brand text-[0.625rem] font-medium" aria-hidden="true">
+        ✓
+      </span>
+      <div className="pe-6 text-sm leading-snug font-medium text-foreground">{props.item.text}</div>
+      <div className="mt-1.5 text-xs text-muted-foreground">
+        {props.item.flat} · {props.item.at}
       </div>
-      {props.onOpen && <div className="mt-2 ps-6.5 text-xs text-muted-foreground">View conversation</div>}
+      {props.onOpen && <div className="mt-2 text-xs text-muted-foreground">View conversation</div>}
     </>
   )
-  const classes = "w-full rounded-card bg-card p-3.5 text-left ring-1 ring-border transition-[box-shadow,transform] duration-200"
+  const classes = "relative w-full rounded-card bg-card p-3.5 text-left ring-1 ring-border transition-[box-shadow,transform] duration-200"
   return props.onOpen ? (
     <button className={`${classes} hover:-translate-y-0.5 hover:ring-foreground/25`} onClick={props.onOpen}>
       {content}
