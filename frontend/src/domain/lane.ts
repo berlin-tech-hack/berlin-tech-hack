@@ -48,7 +48,8 @@ export function laneFor(c: Case, seat: Seat, decision: Decision | null): Lane {
  * @param c - The case.
  * @param seat - Who is signed in.
  * @param teams - The teams' full names.
- * @returns "Waiting on Property Management", or null when no open task names a team.
+ * @returns "Property Management, Guest Experience", or null when no open task names a team.
+ *   The column already says "Waiting on others", so the card names only the teams.
  */
 export function waitingOn(c: Case, seat: Seat, teams: Record<TeamKey, string>): string | null {
   const away = elsewhere(c, seat)
@@ -57,5 +58,5 @@ export function waitingOn(c: Case, seat: Seat, teams: Record<TeamKey, string>): 
     .map((t) => teams[t.team] + (away && t.team === seat.team ? ` ${c.city}` : ""))
   const unique = [...new Set(names)]
   if (unique.length === 0) return null
-  return `Waiting on ${unique.length > 2 ? `${unique.length} teams` : unique.join(" and ")}`
+  return unique.length > 2 ? `${unique.length} teams` : unique.join(", ")
 }

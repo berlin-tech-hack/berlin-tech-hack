@@ -33,6 +33,7 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-due: var(--due);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -106,6 +107,8 @@
   --accent: #f3f3f3;
   --accent-foreground: #121212;
   --destructive: #c8372d;
+  /* Softer than the error red so a column of due cards does not shout; still 4.6:1 on white for 12px text. */
+  --due: #b9564e;
   --border: rgb(18 18 18 / 0.1);
   --input: rgb(18 18 18 / 0.2);
   --ring: #121212;
@@ -186,6 +189,23 @@
     opacity: 0.45;
     transform: scale(0.78);
   }
+}
+
+/* Closing is the only way out of a case, so it answers the pointer in the due red: a tint and a small press. */
+.close-button {
+  transition:
+    background-color 160ms ease-out,
+    color 160ms ease-out,
+    scale 120ms ease-out;
+}
+@media (hover: hover) {
+  .close-button:hover {
+    background-color: color-mix(in srgb, var(--due) 12%, var(--card));
+    color: var(--due);
+  }
+}
+.close-button:active {
+  scale: 0.92;
 }
 
 @media (prefers-reduced-motion: reduce) {

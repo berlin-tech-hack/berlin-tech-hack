@@ -146,7 +146,7 @@ export function App({ snapshot: bundled }: { readonly snapshot: Snapshot }) {
                 )}
                 teams={snapshot.teams}
                 now={now}
-                completedAt={completedItem?.at ?? null}
+                completed={completedItem ? { at: completedItem.at, text: completedItem.text } : null}
                 decision={decisions[openCase.id] ?? null}
                 onBoard={() => dispatch({ _tag: "BoardOpened" })}
                 onDecide={(decision) => {

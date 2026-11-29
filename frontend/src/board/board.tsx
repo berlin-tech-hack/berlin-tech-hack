@@ -7,7 +7,7 @@ import { LANE_NAMES, LANES, laneFor, waitingOn, type Lane } from "@/domain/lane"
 import type { Seat } from "@/domain/seat"
 import type { Handled, Watch } from "@/domain/snapshot"
 
-import { CaseCard } from "./case-card"
+import { CaseCard, type CardLine } from "./case-card"
 
 function Column(props: { readonly name: string; readonly count: number; readonly children: ReactNode }) {
   return (
@@ -30,11 +30,11 @@ function Watching({ watching }: { readonly watching: ReadonlyArray<Watch> }) {
         Watching {watching.length} things
       </button>
       {open && (
-        <div className="mt-2 -mx-1.5 flex flex-col gap-2">
+        <div className="mt-2 -mx-1.5 flex flex-col gap-3 rounded-card border border-dashed border-foreground/25 p-3">
           {watching.map((w) => (
-            <div key={w.title} className="rounded-card border border-dashed border-foreground/30 p-3">
+            <div key={w.title}>
               <div className="text-sm">{w.title}</div>
-              <div className="mt-1 text-muted-foreground">{w.rule}</div>
+              <div className="mt-0.5 text-muted-foreground">{w.rule}</div>
             </div>
           ))}
         </div>
@@ -46,15 +46,18 @@ function Watching({ watching }: { readonly watching: ReadonlyArray<Watch> }) {
 function CompletedCard(props: { readonly item: Handled; readonly onOpen: (() => void) | null }) {
   const content = (
     <>
-      {/* In the corner like the "AI" mark on open cards, so the text lines up with every other card on the board. */}
-      <span className="absolute end-3.5 top-3.5 grid size-4 place-items-center rounded-full bg-brand text-[0.625rem] font-medium" aria-hidden="true">
-        ✓
-      </span>
-      <div className="pe-6 text-sm leading-snug font-medium text-foreground">{props.item.text}</div>
-      <div className="mt-1.5 text-xs text-muted-foreground">
-        {props.item.flat} · {props.item.at}
+      <div className="text-sm leading-snug font-medium text-foreground">{props.item.text}</div>
+      {/* The check and time sit where an open card shows its deadline, so done cards read like the rest of the board. */}
+      <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+        {/* Grey, not the lime accent: done work is the one column nobody needs to act on. */}
+        <span className="flex shrink-0 items-center gap-1 tabular-nums">
+          <span aria-hidden="true">✓</span>
+          {props.item.at}
+        </span>
+        <span className="text-muted-foreground/60">·</span>
+        <span className="truncate">{props.item.flat}</span>
       </div>
-      {props.onOpen && <div className="mt-2 text-xs text-muted-foreground">View conversation</div>}
+      {props.onOpen && <div className="mt-1 text-xs text-muted-foreground">View conversation</div>}
     </>
   )
   const classes = "relative w-full rounded-card bg-card p-3.5 text-left ring-1 ring-border transition-[box-shadow,transform] duration-200"
@@ -67,10 +70,10 @@ function CompletedCard(props: { readonly item: Handled; readonly onOpen: (() => 
   )
 }
 
-function line(c: Case, lane: Lane, seat: Seat, teams: Record<TeamKey, string>, decision: Decision | null): string {
-  if (decision && c.next._tag === "Decision" && c.next.aftermath) return c.next.aftermath.status
-  if (lane === "waiting") return waitingOn(c, seat, teams) ?? LANE_NAMES.waiting
-  return c.next._tag === "Decision" ? c.next.main.label : c.next.label
+function line(c: Case, lane: Lane, seat: Seat, teams: Record<TeamKey, string>, decision: Decision | null): CardLine {
+  if (decision && c.next._tag === "Decision" && c.next.aftermath) return { text: c.next.aftermath.status, isNext: false }
+  if (lane === "waiting") return { text: waitingOn(c, seat, teams) ?? LANE_NAMES.waiting, isNext: false }
+  return { text: c.next._tag === "Decision" ? c.next.main.label : c.next.label, isNext: true }
 }
 
 /**

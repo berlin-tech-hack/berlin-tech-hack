@@ -15,6 +15,7 @@ import type { SendReply } from "./reply-dock"
  * @param props.related - The other open cases in the same flat.
  * @param props.teams - The teams' full names.
  * @param props.now - The current time on the snapshot day.
+ * @param props.completed - When the case was completed and what was done, or null while it is open.
  * @param props.decision - The decision already taken on this case, or null.
  * @param props.onBoard - Called to go back to the board.
  * @param props.onDecide - Called with the decision when the person takes one.
@@ -27,7 +28,7 @@ export function CaseScreen(props: {
   readonly related: ReadonlyArray<Case>
   readonly teams: Record<TeamKey, string>
   readonly now: ClockMinutes
-  readonly completedAt: string | null
+  readonly completed: { readonly at: string; readonly text: string } | null
   readonly decision: Decision | null
   readonly onBoard: () => void
   readonly onDecide: (decision: Decision) => void
@@ -38,11 +39,11 @@ export function CaseScreen(props: {
   return (
     // The card itself does not scroll, so the close button stays in its corner while the columns scroll inside.
     <article className="animate-case-open @container relative h-full overflow-hidden rounded-card bg-card ring-1 ring-border">
-      <Button size="icon-sm" variant="ghost" className="absolute end-3 top-3 z-10 bg-card" aria-label="Back to the board" onClick={props.onBoard}>
+      <Button size="icon-sm" variant="ghost" className="close-button absolute end-3 top-3 z-10 bg-card" aria-label="Back to the board" onClick={props.onBoard}>
         <XIcon />
       </Button>
       <div className="h-full overflow-auto @3xl:overflow-hidden">
-        <CaseView c={props.c} related={props.related} teams={props.teams} now={props.now} completedAt={props.completedAt} decision={props.decision} onDecide={props.onDecide} onUndo={props.onUndo} onTick={props.onTick} onReply={props.onReply} />
+        <CaseView c={props.c} related={props.related} teams={props.teams} now={props.now} completed={props.completed} decision={props.decision} onDecide={props.onDecide} onUndo={props.onUndo} onTick={props.onTick} onReply={props.onReply} />
       </div>
     </article>
   )

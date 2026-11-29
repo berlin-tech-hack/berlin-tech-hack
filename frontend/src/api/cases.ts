@@ -143,10 +143,12 @@ export function toCase(live: LiveCase): Case {
         waited: null,
       },
     ],
-    messages: live.history.map((message) => ({
-      ...message,
-      who: message.who === "AI agent" ? "Arbio Support" : message.who,
-    })),
+    // The agent's own notes ("Identified the request as …") were never sent to the guest, so they show as events, not replies.
+    messages: live.history.map((message) =>
+      message.who === "AI agent" && message.kind === "auto"
+        ? { ...message, who: "", kind: "event" as const }
+        : { ...message, who: message.who === "AI agent" ? "Arbio Support" : message.who },
+    ),
     relatedIds: [],
     changes: [],
     evidence: [],

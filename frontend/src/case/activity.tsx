@@ -14,16 +14,19 @@ function meta(m: Message, said: ReadonlyMap<Message, Guest>): string {
 }
 
 /**
- * The conversation on a case, newest first: the guest's words on the left, our replies on the right.
+ * The conversation on a case: the guest's words on the left, our replies on the right.
+ * Newest first under the reply box; oldest first when there is nothing left to reply, so it reads like a chat.
  *
  * @param props.messages - Every message on the case, oldest first.
  * @param props.lastWords - Each guest's latest message, which also says how long they have waited.
  * @param props.justNow - What the person just did, shown as the newest row.
+ * @param props.oldestFirst - Read top to bottom in time order, with earlier messages folded above.
  */
 export function Activity(props: {
   readonly messages: ReadonlyArray<Message>
   readonly lastWords: ReadonlyArray<{ readonly guest: Guest; readonly message: Message }>
   readonly justNow: string | null
+  readonly oldestFirst: boolean
 }) {
   const [all, setAll] = useState(false)
   const said = new Map(props.lastWords.map(({ guest, message }) => [message, guest]))
@@ -33,9 +36,16 @@ export function Activity(props: {
   ]
   if (rows.length === 0) return null
   const hidden = rows.length - SHOWN
+  const latest = all ? rows : rows.slice(0, SHOWN)
+  const more = hidden > 0 && (
+    <Button variant="link" className="self-start text-xs" onClick={() => setAll(!all)}>
+      {all ? "Show fewer" : `Show earlier (${hidden})`}
+    </Button>
+  )
   return (
     <section aria-label="Conversation" className="flex flex-col gap-4">
-      {(all ? rows : rows.slice(0, SHOWN)).map((m, index) => {
+      {props.oldestFirst && more}
+      {(props.oldestFirst ? latest.toReversed() : latest).map((m, index) => {
         if (m.kind === "event") {
           return (
             <p key={`${m.at}:${index}`} className="text-center text-xs text-muted-foreground">
@@ -59,11 +69,7 @@ export function Activity(props: {
           </div>
         )
       })}
-      {hidden > 0 && (
-        <Button variant="link" className="self-start text-xs" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show earlier (${hidden})`}
-        </Button>
-      )}
+      {!props.oldestFirst && more}
     </section>
   )
 }
