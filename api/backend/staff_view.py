@@ -156,11 +156,12 @@ def board_case(detail, booking, flat, city, book, zone, now=None):
         priority, team, holder, action_label = (book or {}).get('escalation', {}).get('priority', 'normal'), None, 'ai', None
         headline = 'guest in the chat' if chat else 'guest on the phone'
         if case['issue_type']=='voice_call':
-            next_action = 'Listen to the live call while the voice agent identifies what the guest needs'
-            summary = 'The voice agent is speaking with the guest. The booking and request will appear here as they are identified.'
+            title, headline = 'Guest call', 'live now'
+            next_action = 'Call in progress — booking and request details are updating automatically'
+            summary = 'Arbio Support is speaking with the guest. Booking and request details will appear here as they are confirmed.'
         else:
             next_action = f"{'In the chat' if chat else 'On the call'} with {guest['first']}: step {min(case['current_step'] + 1, total)} of {total}"
-            summary = f"The {'chat assistant' if chat else 'voice agent'} is working through the {issue} playbook with the guest."
+            summary = f"Arbio Support is working through the {issue} playbook with the guest."
         reply = None
 
     return {

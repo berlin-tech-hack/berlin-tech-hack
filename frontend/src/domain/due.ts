@@ -10,6 +10,11 @@ export type Due =
 /** How loudly a deadline is shown: only "now" gets the pill, "close" is black, "later" is grey. */
 export type Tier = "now" | "close" | "later"
 
+/** Whether this deadline represents a phone conversation that is happening now. */
+export function isLiveCall(due: Due): boolean {
+  return due._tag === "Loose" && due.text.toLowerCase() === "live call"
+}
+
 // Arbio handles high-urgency cases within two hours, so a deadline inside that window stops being grey.
 const CLOSE_WINDOW = 120
 

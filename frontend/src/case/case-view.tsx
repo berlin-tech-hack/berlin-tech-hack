@@ -4,6 +4,7 @@ import { DueMark } from "@/board/due-mark"
 import { guestNames, lastWords, type Case, type TeamKey } from "@/domain/case"
 import type { ClockMinutes } from "@/domain/clock"
 import { effects, tasksAfter, type Decision } from "@/domain/decision"
+import * as Due from "@/domain/due"
 import { LANE_NAMES } from "@/domain/lane"
 
 import { Activity } from "./activity"
@@ -64,10 +65,17 @@ export function CaseView(props: {
   const shown = new Set(said.map((s) => s.message))
   const history = c.messages.filter((m) => !shown.has(m)).toReversed()
   const status = [c.urgency, whoseMove(c, props.teams, decision), c.foundBy === "data" ? "Found by AI" : null].filter(Boolean)
+  const liveCall = Due.isLiveCall(c.due)
 
   return (
     <div className="flex flex-1 flex-col gap-8">
       <header className="pe-12">
+        {liveCall && (
+          <div className="mb-3 flex w-fit items-center gap-2 rounded-full bg-brand/55 px-3 py-1.5 text-xs font-medium" aria-live="polite">
+            <span className="live-call-dot size-2 rounded-full bg-foreground" aria-hidden="true" />
+            Live call · details update automatically
+          </div>
+        )}
         <div className="text-xs text-muted-foreground">
           {c.flat} · {guestNames(c)}
         </div>

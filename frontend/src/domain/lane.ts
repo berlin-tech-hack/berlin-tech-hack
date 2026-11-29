@@ -11,7 +11,7 @@ export const LANES = ["needs_you", "ai", "waiting"] as const satisfies ReadonlyA
 /** The team's words for the lanes and the done column. */
 export const LANE_NAMES: Record<Lane | "done", string> = {
   needs_you: "Needs you",
-  ai: "AI is on it",
+  ai: "In progress",
   waiting: "Waiting on others",
   done: "Done today",
 }

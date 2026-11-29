@@ -13,7 +13,7 @@ import * as Due from "@/domain/due"
 export function DueMark(props: { readonly due: Due.Due; readonly now: ClockMinutes; readonly prefix?: string }) {
   const tier = Due.tier(props.due, props.now)
   if (tier === "now") {
-    return <span className="shrink-0 rounded-full bg-primary px-2 py-0.5 text-[0.6875rem] leading-4 text-brand">Due now</span>
+    return <span className="shrink-0 rounded-full bg-destructive px-2 py-0.5 text-[0.6875rem] font-medium leading-4 text-white">Due now</span>
   }
   return (
     <span className={cn("shrink-0 tabular-nums", tier === "later" && "text-muted-foreground")}>
