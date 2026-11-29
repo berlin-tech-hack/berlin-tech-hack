@@ -10,7 +10,7 @@ Partner technologies (**5 / 4 minimum**): **Gradium**, **ClickHouse**, **Google 
 
 - [x] Merge PR #5 into `main` using **"Create a merge commit"** (not squash — this auto-closes PR #2 and PR #4 cleanly) and pull `main`.
 - [ ] Run `bash setup.sh`, `bash run-mcp.sh`, and `frontend` once to verify ClickHouse Docker and `ARBIO_LLM_MODEL` work end-to-end.
-- [ ] Connect **Aikido** to the GitHub repository (4th partner tech), run the scan, and fix any high/critical findings.
+- [x] Connect **Aikido** to the GitHub repository (4th partner tech), run the scan, and fix any high/critical findings.
 
 ---
 
@@ -107,5 +107,5 @@ ClickHouse powers cross-stream analytical detection, event history, and agent ob
 - [x] **Gradium** — Real-time voice TTS for Layer 1 phone agent
 - [x] **ClickHouse** — Full Arbio operational dataset, real-time SQL anomaly detectors, `case_events`, and `agent_traces` observability
 - [x] **Google DeepMind (Gemini)** — Layer 1 voice/chat agent, Layer 2 structured copilot drafts & tips, Layer 3 free-text event classification
-- [ ] **Aikido** — Automated security scanning & remediation on the repo
+- [x] **Aikido** — Automated security scanning & remediation on the repo
 - [x] **Vonage** — SMS delivery from the voice agent & staff board (Wi-Fi credentials, backup access steps, ticket updates)
