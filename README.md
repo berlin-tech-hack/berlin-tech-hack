@@ -1,224 +1,82 @@
 # Arbio: from guest problem to fixed
 
-Berlin Tech Hack project for Arbio, a holiday-apartment operator. A guest has a problem (no Wi-Fi, locked out, no heating). Three layers take it from the first call to a closed ticket.
+A guest calls at 23:00: the Wi-Fi is down. The agent checks the booking, walks them through the router, and texts them the password. The case is closed before anyone on staff sees it.
 
-## The problem
+Built at Berlin Tech Hack for Arbio, a holiday-apartment operator whose staff answer the same guest problems all day and find building-wide faults late. Three layers take a problem from the first call to a closed ticket:
 
-Arbio staff answer the same questions all day and find building-wide problems late. This project:
+1. **Solve it without a person.** A phone agent and a guest chat fix routine problems (Wi-Fi, door codes, heating) with the same guest-scoped tools.
+2. **Back up the person who takes over.** A staff board shows the live transcript, the facts already looked up, and a draft reply in the guest's language.
+3. **Find problems before guests report them.** SQL detectors on ClickHouse spot a dying lock battery, a double booking, or a building-wide outage, and explicit rules update the tickets.
 
-1. Solves routine guest problems without a person, by phone or chat.
-2. Gives the human who takes over a case a live copilot with the facts and a draft reply.
-3. Finds problems before guests report them, and changes tickets by explicit rules.
-
-All data is Arbio's fictional dataset in `api/data/`. Guest names in it are made up.
+The AI talks and drafts. It does not decide. Every step the agent can take comes from a reviewed playbook, and every automatic ticket change names the rule that made it. The agent never takes a decision that costs money.
 
 ## Architecture
 
 ```mermaid
-flowchart TB
-  subgraph L1["Layer 1: solve it without a person"]
-    Phone["Guest phone call"] --> Voice["LiveKit voice agent<br/>Deepgram STT, Gemini, Gradium TTS"]
-    Chat["Guest chat (OTA mock)"] --> ChatSvc["chat.py: Gemini with the same tools"]
-    Voice -->|MCP, bearer token| Ops["Operations: 6 playbooks,<br/>verified-guest tools"]
-    ChatSvc --> Ops
-    Ops -->|send_guest_sms| Vonage["Vonage SMS"]
-  end
-  subgraph L2["Layer 2: copilot for the human"]
-    Board["Staff board (React)"] -->|/api/cases/:id/copilot| Copilot["copilot.py: scoped dossier,<br/>structured Gemini output"]
-    Board -->|/api/cases/:id/reply| Reply["Reply to guest thread, optional SMS"]
-  end
-  subgraph L3["Layer 3: detect and mutate tickets"]
-    Detect["detectors.py: 4 ClickHouse SQL detectors"] --> Rules["rules.py: deterministic rules,<br/>Gemini only classifies event text"]
-    Replay["Replay bar: POST /api/events"] --> Rules
-    Rules --> Board
+flowchart LR
+  Guest["Guest: phone or chat"] --> Agent["Voice agent (LiveKit, Gradium)<br/>Chat (Gemini)"]
+  Agent -->|MCP, guest-scoped tools| Ops["Backend: 6 playbooks"]
+  Ops -->|SMS| Vonage["Vonage"]
+  Ops --> Board["Staff board (React)<br/>Gemini copilot"]
+  Detect["ClickHouse detectors<br/>+ rule engine"] --> Board
   Board -. known building cause .-> Ops
-  end
-  CH[("ClickHouse<br/>Arbio data, case_events, agent_traces")]
-  SQ[("SQLite<br/>cases, tasks, board, outbox")]
-  Ops --> SQ
-  Rules --> SQ
-  Copilot --> CH
-  Detect --> CH
-  SQ -. mirrored .-> CH
 ```
 
-- ClickHouse holds the imported dataset and the analytics: detectors, event history, agent traces.
-- SQLite (`api/state/cases.sqlite3`) holds mutable workflow state: cases, tasks, decisions, messages, outbox.
-- The layers feed each other: when Layer 3 knows why a building has no hot water, the Layer 1 agent tells a guest who reports it the cause and the time (`api/backend/incidents.py`). It never takes a decision that costs money.
-- One Python server (`api/backend/mcp_server.py`) serves both the MCP tools for the voice agent and the HTTP API for the staff board.
+The full diagram, data stores and request flow are in [docs/architecture.md](docs/architecture.md).
 
-## Setup and run
+## Quick start
 
-You need Docker Desktop (Compose v2), Python 3.10+, bun, and optionally the Doppler CLI. Ports 8123 (ClickHouse), 8000 (backend) and 5173 (frontend) bind to localhost.
+You need Docker Desktop, Python 3.10+ and bun. API keys are optional for the board, but you need them for Gemini, SMS and voice.
 
 ```bash
-# 1. Shared API keys (optional but needed for Gemini, Vonage, voice): stored in Doppler
-bash scripts/doppler-setup.sh
-
-# 2. ClickHouse, Python venv, dataset import
-bash setup.sh
-
-# 3. Backend: MCP at http://127.0.0.1:8000/mcp plus the staff HTTP API
-bash run-mcp.sh
-
-# 4. Staff board at http://localhost:5173 (proxies /api to port 8000)
-cd frontend && bun install && bun run dev
-
-# 5. Voice agent (needs LiveKit and Gradium keys)
-bash setup-voice.sh
-bash api/voice-agent/run.sh
+bash scripts/doppler-setup.sh          # optional: shared API keys
+bash setup.sh                          # ClickHouse, Python venv, dataset import
+bash run-mcp.sh                        # backend on :8000
+cd frontend && bun install && bun run dev   # staff board on http://localhost:5173
 ```
 
-Notes:
+Voice agent, environment variables and tests are covered in [docs/setup.md](docs/setup.md).
 
-- `setup.sh` generates `CH_PASSWORD`, `CH_READER_PASSWORD` and `MCP_API_TOKEN` into `api/.env` on your machine. Keep them out of Doppler. It then imports `api/data/` into ClickHouse (add `--download` to `api/backend/ingest.py` to refetch the dataset).
-- `run-mcp.sh` and `api/voice-agent/run.sh` wrap the process in `doppler run` when the checkout is linked to Doppler. Without Doppler, put the keys in `api/.env` yourself.
-- On startup the backend seeds the board from `frontend/src/data/snapshot.json` (once) and runs the ClickHouse detectors.
-- The Replay bar on the board posts the next scripted event. `POST /api/replay/reset` restarts the day.
+## Try the demo
 
-### Environment variable names
+1. Open the board. Pick **Guest beside the board** in the sidebar to see the guest's phone next to the staff view.
+2. In the guest thread, pick a stay and ask for the Wi-Fi password. The case closes on its own and shows up under **Done today**.
+3. Report something the agent can't fix. A live case opens on the board, and the copilot already has the facts and a draft reply.
+4. Click **Next** on the Replay bar. A scripted event arrives, and a rule changes the ticket's scope, urgency and tasks, with its rule id shown.
+5. Look at the **Found by AI** cases: what the ClickHouse detectors found in Arbio's data before any guest called.
 
-Names only. Values never go in this repository.
+## Built with
 
-| Group | Names |
+| Technology | What it does here |
 |---|---|
-| Local, generated by `setup.sh` | `CH_PASSWORD`, `CH_READER_PASSWORD`, `MCP_API_TOKEN`, `MCP_PORT` |
-| Shared keys (Doppler) | `VERTEX_PROJECT` and `GOOGLE_APPLICATION_CREDENTIALS_JSON` (a service-account key; Gemini runs on Vertex AI and bills that project), `VONAGE_API_KEY`, `VONAGE_API_SECRET`, `VONAGE_DEMO_TO`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `GRADIUM_API_KEY` |
-| Backend options | `CH_HOST`, `CH_PORT`, `ARBIO_DATA_DIR`, `ARBIO_STATE_DIR`, `ARBIO_CASE_DB`, `ARBIO_BOARD_SNAPSHOT`, `ARBIO_UI_ORIGINS`, `ARBIO_COPILOT_MODEL`, `ARBIO_CHAT_MODEL`, `ARBIO_CLASSIFIER_MODEL`, `VONAGE_FROM` |
-| Voice agent | `AGENT_NAME`, `ARBIO_MCP_URL`, `ARBIO_LLM_MODEL`, `GRADIUM_MODEL`, `GRADIUM_VOICE`, `GRADIUM_PADDING_BONUS` (speaking pace, -4 fastest to 4 slowest), `STT_MODEL`, `LANGUAGE`, `GREETING` |
-| Frontend dev proxy | `ARBIO_API_TARGET` |
+| [ClickHouse](https://clickhouse.com/docs) | Arbio dataset, four SQL detectors, event history and agent traces |
+| [Google Gemini](https://ai.google.dev/gemini-api/docs) | Staff copilot (structured JSON), guest chat, event classification, voice LLM |
+| [LiveKit Agents](https://docs.livekit.io/agents/) | Voice agent runtime, speech-to-text (Deepgram), MCP client |
+| [Gradium](https://gradium.ai) | Text-to-speech for the voice agent |
+| [Vonage SMS API](https://developer.vonage.com/en/messaging/sms/overview) | Texts the guest their Wi-Fi password, backup access steps or ticket summary |
+| [Aikido](https://www.aikido.dev) | Security scan on every push; both high findings fixed |
+| [Model Context Protocol](https://modelcontextprotocol.io) | 16 guest-scoped tools the voice agent calls |
+| React 19, Vite, Tailwind, shadcn/ui | Staff board and guest phone |
 
-### Tests and checks
+Versions, libraries and where each one lives in the code: [docs/tech-stack.md](docs/tech-stack.md).
 
-```bash
-python3 -m unittest discover -s api/tests          # backend tests
-cd frontend && bun run typecheck && bun run lint    # frontend: no tests by design
-```
+## Documentation
 
-## API reference
-
-Staff HTTP API, served by `api/backend/mcp_server.py`. Local callers only; browser POSTs from origins other than `ARBIO_UI_ORIGINS` are refused; the body must be a JSON object.
-
-| Route | Does |
+| Doc | Read it for |
 |---|---|
-| `GET /api/board` | Board cases with tasks, decisions, messages |
-| `GET /api/cases` | Live voice and chat cases for staff |
-| `GET /api/cases/:id` | One live case |
-| `GET /api/handled` | Cases solved without a person ("Done today"); optional `date` |
-| `GET /api/cases/:id/copilot` | Copilot answer for a case; returns a fallback at once while Gemini runs |
-| `GET /api/chat/reservations` | Current stays for the guest chat picker |
-| `POST /api/chat` | One guest chat turn: `reservation_id`, `thread_id`, `text` |
-| `POST /api/cases/:id/advance` | Staff takes or advances a live case (`by`) |
-| `POST /api/cases/:id/tasks/:task_id` | Set a task `state` (`open` or `done`) |
-| `POST /api/cases/:id/decisions` | Record a decision; `null` undoes it |
-| `POST /api/cases/:id/messages` | Add a message: `text`, `kind` (`guest`, `auto`, `staff`), `who` |
-| `POST /api/calls/:call_id/turns` | One spoken turn from the phone agent (`role`, `text`; MCP bearer token). Held until the call has a case, then stored with credentials redacted |
-| `POST /api/voice/token` | Start a browser call from the guest thread: `reservation_id` of a current stay. Binds a new call id to that booking server-side and returns `url`, `token` and `call_id`; the token dispatches the agent (`AGENT_NAME`), which skips `verify_guest` and greets the guest by first name |
-| `POST /api/cases/:id/reply` | Staff reply into the guest thread; `sms: true` also texts the guest through Vonage |
-| `POST /api/events` | `{replay: "next"}` plays the next scripted event, or `{case_id, text}` injects one |
-| `POST /api/replay/reset` | Reset the replayed day and remove the cases opened by calls and chats |
-
-## MCP tool reference
-
-Endpoint `http://127.0.0.1:8000/mcp` (streamable HTTP). Every call needs the bearer token and a call id header, both set by the voice worker, not by the model. Verification lasts 30 minutes per call id.
-
-| Tool | Arguments | Result |
-|---|---|---|
-| `verify_guest` | `booking_reference`, `last_name` | Mock booking match |
-| `get_reservation` | none | Dates and listing |
-| `get_apartment` | none | Unit, Wi-Fi network, router location |
-| `get_wifi_credentials` | none | Wi-Fi password of the verified stay |
-| `get_guest_access_instructions` | none | Entry steps and eligible code |
-| `get_lock_status` | none | Timestamped lock snapshot for the guest's access path |
-| `get_backup_key` | `case_id` | Backup key-box, only at the access playbook's backup step |
-| `search_knowledge` | `query` | Up to three scoped knowledge summaries; records an answered call or opens a follow-up when none match |
-| `handoff_guest_question` | `request` | Guest Communication ticket for a verified request that needs a person, such as compensation. `request` says what the guest wants in a few words and becomes the card's title |
-| `start_support_case` | `issue_type` | Open or resume a case, returns the next step. When the board already holds a building-wide cause for this problem, it returns that cause to tell the guest and opens no case |
-| `record_case_step` | `case_id`, `step_id`, `outcome`, `notes` | Record an allowed outcome, returns the next step |
-| `resolve_case` | `case_id`, `resolution` | Close a confirmed fix |
-| `escalate_case` | `case_id`, `summary` | One ticket routed to a team and priority |
-| `queue_guest_update` | `case_id`, `update_type`, `consent_confirmed` | Queue a confirmation in the email outbox (no email is sent) |
-| `get_case_status` | `case_id` | Case, timeline, ticket, updates |
-| `send_guest_sms` | `case_id`, `message_type` | Texts the guest: `wifi`, `backup_access` or `ticket_summary`; the server writes the text |
-
-Sensitive reads are audited without storing the secret. The model never sees other bookings, contact details or raw operational notes.
-
-## Playbook ontology
-
-`api/backend/playbooks.py` holds six reviewed playbooks. Each is an ordered list of steps with allowed outcomes, terminal actions (`resolve`, `escalate`, `emergency`) and routing.
-
-| Issue type | Playbook | Default team, priority |
-|---|---|---|
-| `wifi` | `wifi_connectivity_v1` | maintenance, normal |
-| `heating` | `heating_hot_water_v1` | maintenance, high |
-| `access` | `access_smart_lock_v2` | local operations, urgent |
-| `cleaning` | `cleaning_complaint_v1` | cleaning, normal |
-| `broken_item` | `missing_broken_item_v1` | maintenance, normal |
-| `noise` | `noise_complaint_v1` | local operations, high |
-
-- Hazard outcomes (gas, smoke, leak, trapped, violence) stop troubleshooting and give safety instructions. Some outcomes override team or priority, for example a gas alarm makes a heating ticket urgent.
-- The same file holds the operating policy the copilot and rule engine read: scope per issue (`reservation`, `unit`, `building`), response targets (urgent: at once; high: within 2 hours; medium: same working day; low: within 24 hours), the owner repair limit per property (for example 300 EUR at Lindenhof, quoted from the property data), precedents and guest-wording guardrails. Where the data gives no number, the field says so.
-
-## ClickHouse detectors and observability
-
-Four SQL detectors in `api/backend/detectors.py` run on backend start and again after each replayed event. Each opens or updates a "Found by AI" case on the board. "Now" is the dataset snapshot time, not the wall clock.
-
-| Detector | Finds |
-|---|---|
-| `low_lock_battery` | Lock battery under 15% before an arrival in the next 3 days |
-| `double_booking` | Overlapping active reservations on one unit |
-| `turnaround_clash` | Check-out, cleaning and next check-in too close together |
-| `building_incident` | Open cases on two or more units in one building; widens scope to `building` and links the cases |
-
-Rules in `api/backend/rules.py` change cases deterministically. Gemini only classifies free text into an event type; if it fails, a keyword list does. Each rule has an id, for example `rule.guest_waiting_escalates`, `rule.isp_outage_widens_to_building`, `rule.lock_battery_before_arrival`. The board shows the rule id and an explanation for each automatic change.
-
-Observability tables, created by `api/backend/telemetry.py`:
-
-- `case_events`: SQLite case and board events mirrored into ClickHouse.
-- `agent_traces`: one row per MCP tool call, Gemini copilot call, chat call, event classification and detector run, with latency and outcome. Arguments and credentials are not stored.
-
-Inspect them:
-
-```bash
-docker compose -f api/compose.yaml exec clickhouse clickhouse-client --user arbio --password
-# then: USE arbio; SELECT kind, name, ok, latency_ms FROM agent_traces ORDER BY ts DESC LIMIT 20;
-```
-
-Imported tables: `reservations`, `units`, `properties`, `knowledge`, `cleaning_and_repairs`, `conversations`, `people`, `emails`, `smart_lock_devices`, `reservation_access_codes`, `reservation_entry_guides`, `source_snapshot`. The voice agent reads through a read-only ClickHouse user limited to guest-scoped tables.
-
-## Partner technologies
-
-| Partner | Role here | State |
-|---|---|---|
-| ClickHouse | Dataset, four detectors, `case_events` and `agent_traces` | In use |
-| Google Gemini | Staff copilot (structured JSON), guest chat, event classifier (`api/backend/gemini.py`); the voice LLM runs through LiveKit Inference | In use |
-| LiveKit | Phone agent runtime, STT and LLM routing, MCP client (`api/voice-agent/`) | In use |
-| Gradium | Text-to-speech for the phone agent | In use |
-| Vonage | `send_guest_sms` MCP tool and `sms: true` on the reply route; every demo text goes to `VONAGE_DEMO_TO` | In use. A text from this code reached a phone on 29 Nov |
-| Aikido | Security scan of the repository on every push: dependencies, code, secrets, GitHub Actions | In use. Results below |
-
-### Aikido scan results
-
-The first scan (29 Nov) reported two high-severity findings. Both are fixed in PR #21 and the rescan confirms it.
-
-| Finding | Severity | State |
-|---|---|---|
-| `mcp` Python package affected by 3 CVEs (CVE-2026-115563 and two more) | High | Fixed: minimum version raised to 1.30 |
-| Third-party GitHub Actions not pinned in `claude-review.yml` | High | Fixed: pinned to commit SHAs |
-| GitHub organisation has no IP allow list | Medium | Open: an organisation setting, not part of this code |
-| String in the demo dataset (`units.json`) flagged as a generic API key | Low | Open: fictional demo data |
-| `actions/checkout` keeps git credentials in the workflow | Low | Open |
-| URL built from configuration in `gemini.py` and `arbio_integration.py` flagged as possible SSRF | Low | Open: the URL comes from environment settings, not from a request |
-
-After the fixes: 0 critical, 0 high, 1 medium, 3 low.
+| [docs/architecture.md](docs/architecture.md) | The three layers, data stores, playbooks, detectors, rules, observability |
+| [docs/api.md](docs/api.md) | Staff HTTP API and MCP tool reference |
+| [docs/tech-stack.md](docs/tech-stack.md) | Every partner technology, framework, library and tool, with its role |
+| [docs/security.md](docs/security.md) | How guest data is protected, and the Aikido scan results |
+| [docs/setup.md](docs/setup.md) | Full setup, voice agent, environment variables, tests |
+| [frontend/README.md](frontend/README.md) | Layout of the staff board code |
 
 ## Limits
 
 - Local prototype. Booking reference plus surname is a mock check, not real authentication.
-- The email update is an outbox only; nothing is sent.
-- A browser call from the guest thread (29 Nov) ran end to end with live keys: agent captions, MCP tool calls and live turns on the case. It was tested with typed text only; spoken input through a real microphone was not tested.
-- The "Call guest line" button in the guest thread trusts the local staff UI to pick the reservation, like the chat does. It is a demo stand-in for the guest's own platform login.
+- Email updates go to an outbox; nothing is sent.
+- All data is Arbio's fictional dataset in `api/data/`. The guest names are made up.
 
 ## License
 
-MIT. See `LICENSE`.
+MIT. See [LICENSE](LICENSE).

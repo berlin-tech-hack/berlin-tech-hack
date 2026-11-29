@@ -5,7 +5,8 @@ The staff tool for the Arbio track: a board of guest problems sorted by whose mo
 ```bash
 bun install
 bun run dev        # http://localhost:5173
-bun run test       # Vitest
+bun run typecheck
+bun run lint
 bun run build
 ```
 
@@ -14,11 +15,11 @@ bun run build
 - `src/domain/` holds the rules, with no React in it: which column a case is in for each desk (`lane.ts`), deadlines (`due.ts`), what a decision sets in motion (`decision.ts`), replaying the day (`day.ts`), and the parser for the data (`snapshot.ts`).
 - `src/board/`, `src/case/`, `src/guest/`, `src/replay/`, `src/frame/` are the screens.
 - `src/components/ui/` is shadcn/ui on Base UI. The activity list uses the UI SDK timeline (`@ui-sdk/react`).
-- `src/data/snapshot.json` is the data: 14 cases at Saturday 28 November 2026, 10:00, and nine later events. It was put together from the data pack during the design work; nothing in this repo generates it yet.
+- `src/data/snapshot.json` is the data: 14 cases at Saturday 28 November 2026, 10:00, and nine later events. The backend seeds the board from it on first start.
 
-## Not connected to anything yet
+## Connected to the backend
 
-Everything runs in the browser on the snapshot file; it does not call the backend or the voice agent in this repo. Decisions, sent replies and ticked to-dos are forgotten on reload. The guest thread and its phone call are a scripted stand-in.
+`src/api/` calls the staff HTTP API (see [docs/api.md](../docs/api.md)); Vite proxies `/api` to port 8000. The board, decisions, replies and ticked to-dos persist in the backend. `src/guest` is the guest's phone for the demo: a chat on `POST /api/chat` and a browser call through LiveKit. There are no frontend tests by design.
 
 ## Fonts
 
