@@ -191,7 +191,22 @@ Imported tables: `reservations`, `units`, `properties`, `knowledge`, `cleaning_a
 | LiveKit | Phone agent runtime, STT and LLM routing, MCP client (`api/voice-agent/`) | In use |
 | Gradium | Text-to-speech for the phone agent | In use |
 | Vonage | `send_guest_sms` MCP tool and `sms: true` on the reply route; every demo text goes to `VONAGE_DEMO_TO` | In use. A text from this code reached a phone on 29 Nov |
-| Aikido | Security scan of the repository | Scan pending. No results to report |
+| Aikido | Security scan of the repository on every push: dependencies, code, secrets, GitHub Actions | In use. Results below |
+
+### Aikido scan results
+
+The first scan (29 Nov) reported two high-severity findings. Both are fixed in PR #21 and the rescan confirms it.
+
+| Finding | Severity | State |
+|---|---|---|
+| `mcp` Python package affected by 3 CVEs (CVE-2026-115563 and two more) | High | Fixed: minimum version raised to 1.30 |
+| Third-party GitHub Actions not pinned in `claude-review.yml` | High | Fixed: pinned to commit SHAs |
+| GitHub organisation has no IP allow list | Medium | Open: an organisation setting, not part of this code |
+| String in the demo dataset (`units.json`) flagged as a generic API key | Low | Open: fictional demo data |
+| `actions/checkout` keeps git credentials in the workflow | Low | Open |
+| URL built from configuration in `gemini.py` and `arbio_integration.py` flagged as possible SSRF | Low | Open: the URL comes from environment settings, not from a request |
+
+After the fixes: 0 critical, 0 high, 1 medium, 3 low.
 
 ## Limits
 
