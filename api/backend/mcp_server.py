@@ -145,6 +145,13 @@ def get_case_status(case_id: str, ctx: Context) -> dict:
     with lock: result=ops.case_status(access(ctx),case_id)
     log.info('get_case_status ok=%s',result.get('ok')); return result
 
+@server.tool()
+@telemetry.traced
+def send_guest_sms(case_id: str, message_type: str, ctx: Context) -> dict:
+    """Text the verified guest what you just told them, after they agree. message_type is wifi, backup_access or ticket_summary; the server writes the text. case_id may be empty only for wifi. Say it was sent only when sent is true."""
+    with lock: result=ops.send_guest_sms(access(ctx),case_id,message_type)
+    log.info('send_guest_sms ok=%s type=%s code=%s',result.get('ok'),message_type,result.get('code')); return result
+
 
 def timezone_name():
     return json.loads((DATA/'_meta.json').read_text()).get('timezone','Europe/Berlin')
@@ -215,8 +222,14 @@ def case_message(request,body):
 def case_reply(request,body):
     case_id,text,by=request.path_params['case_id'],message_text(body.get('text')),person(body.get('by')) or 'Staff'
     if not text: return {'ok':False,'error':'text is required.','code':'invalid_request'}
-    if board.has(case_id): return board.reply(case_id,text,by,ZoneInfo(timezone_name()))
-    return ops.add_case_message(case_id,by,'staff',text,timezone_name(),event_type='reply_sent')
+    on_board=board.has(case_id)
+    result=(board.reply(case_id,text,by,ZoneInfo(timezone_name())) if on_board
+            else ops.add_case_message(case_id,by,'staff',text,timezone_name(),event_type='reply_sent'))
+    if body.get('sms') is True and result.get('ok'):
+        if on_board: reservation_id=next(iter(board.reservation_ids(case_id)),None)
+        else: reservation_id=(ops.case_store.get_case(case_id) or {}).get('reservation_id')
+        result['sms']=ops.text_guest(reservation_id,text)
+    return result
 
 if __name__=='__main__':
     required('MCP_API_TOKEN')

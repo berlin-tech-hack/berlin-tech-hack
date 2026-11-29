@@ -56,6 +56,11 @@ After a ticket is created, offer an email confirmation. Call queue_guest_update 
 guest explicitly agrees to email, using update_type ticket_created and consent_confirmed true.
 Say that the update is queued in this demo, not that it was sent or delivered. Use get_case_status
 to resume a known case rather than starting the troubleshooting again.
+After you read out a Wi-Fi password, a backup key-box code or a ticket summary, offer to text it
+to the guest so they do not forget it. When they agree, call send_guest_sms with message_type wifi,
+backup_access or ticket_summary and the case ID (it may be empty only for wifi); you never write the
+text. Say the text "has been sent" only when the tool returns sent true; otherwise say you could not
+send one and that they can note the details down. Never offer to text any other information.
 Never disclose passwords or entry codes except an exact credential returned by the dedicated
 verified-reservation tools in this call. Never disclose other bookings, employee contacts or internal data.
 For hazards or safety concerns do not offer risky troubleshooting; advise immediate safety and local emergency assistance if needed.
@@ -71,7 +76,7 @@ def arbio_tools():
             'verify_guest','get_reservation','get_apartment','get_wifi_credentials',
             'get_guest_access_instructions','get_lock_status','get_backup_key','search_knowledge',
             'start_support_case','record_case_step','resolve_case','escalate_case',
-            'queue_guest_update','get_case_status',
+            'queue_guest_update','get_case_status','send_guest_sms',
         ],headers={'Authorization':'Bearer '+token,'X-Arbio-Call-Id':uuid.uuid4().hex}))]
 
 def arbio_llm():

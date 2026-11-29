@@ -30,7 +30,7 @@ async def main():
                 'verify_guest','get_reservation','get_apartment','get_wifi_credentials',
                 'get_guest_access_instructions','get_lock_status','get_backup_key','search_knowledge',
                 'start_support_case','record_case_step','resolve_case','escalate_case',
-                'queue_guest_update','get_case_status',
+                'queue_guest_update','get_case_status','send_guest_sms',
             }<=names,names
             assert not unpack(await session.call_tool('get_apartment',{}))['ok']
             assert not unpack(await session.call_tool('get_wifi_credentials',{}))['ok']

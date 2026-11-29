@@ -177,6 +177,11 @@ class BoardStore:
                              'tasks': len(document['tasks'])}, timestamp)
         return len(raw['cases'])
 
+    def reservation_ids(self, case_id):
+        with self._connect() as connection:
+            row = connection.execute('SELECT reservation_ids FROM board_cases WHERE id=?', (case_id,)).fetchone()
+            return json.loads(row['reservation_ids']) if row else []
+
     def _document(self, connection, row, zone):
         document = json.loads(row['document'])
         document['scope'] = row['scope']
