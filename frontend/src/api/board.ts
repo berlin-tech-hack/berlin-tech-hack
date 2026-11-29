@@ -9,12 +9,15 @@ export type Board = {
   readonly decisions: Readonly<Record<string, Decision>>
   /** False while the bundled snapshot is shown because the backend has not answered: changes then stay in this tab. */
   readonly saved: boolean
+  /** How many of the day's events the backend has applied; their messages are already in the cases. */
+  readonly applied: number
 }
 
 const feed = z.object({
   ok: z.literal(true),
   snapshot: z.unknown(),
   decisions: z.record(z.string(), z.object({ way: z.enum(["main", "alt"]), time: z.string().nullable() })),
+  applied: z.number().int().nonnegative().optional(),
 })
 
 /** Load the board cases, their tasks, messages and decisions as the backend has stored them. */
@@ -25,7 +28,7 @@ export async function loadBoard(signal?: AbortSignal): Promise<Board> {
   if (!parsed.success) throw new Error("Board returned invalid data")
   const snapshot = parse(parsed.data.snapshot)
   if (snapshot._tag === "err") throw snapshot.error
-  return { snapshot: snapshot.value, decisions: parsed.data.decisions, saved: true }
+  return { snapshot: snapshot.value, decisions: parsed.data.decisions, saved: true, applied: parsed.data.applied ?? 0 }
 }
 
 async function post(path: string, body: unknown): Promise<void> {
@@ -58,4 +61,14 @@ export function tickTask(caseId: string, taskId: string, state: "open" | "done",
  */
 export function decideCase(caseId: string, decision: Decision | null, by: string): Promise<void> {
   return post(`/api/cases/${encodeURIComponent(caseId)}/decisions`, { decision, by })
+}
+
+/** Let the next event of the day happen on the backend, which runs the rules and the detectors on it. */
+export function nextEvent(): Promise<void> {
+  return post("/api/events", { replay: "next" })
+}
+
+/** Put the board back to the start of the day, so the demo can be run again. */
+export function resetDay(): Promise<void> {
+  return post("/api/replay/reset", {})
 }

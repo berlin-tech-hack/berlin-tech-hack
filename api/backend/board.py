@@ -15,6 +15,8 @@ from case_store import now
 KINDS = ('guest', 'auto', 'staff')
 META = ('now', 'teams', 'handled', 'watching', 'upcoming')
 THREAD = ('message_added', 'reply_sent')
+CHANGES = ('rule_applied', 'finding_attached', 'finding_opened')
+BOARD_TABLES = ('tasks', 'board_decisions', 'board_meta', 'board_events', 'board_cases')
 
 
 def err(message, code):
@@ -198,8 +200,16 @@ class BoardStore:
             (row['id'], *THREAD),
         ):
             payload = json.loads(event['payload'])
-            at = datetime.fromisoformat(event['created_at']).astimezone(zone).strftime('%H:%M')
+            # A replayed event keeps the time of the scripted day, not the wall clock it was clicked at.
+            at = payload.get('t') or datetime.fromisoformat(event['created_at']).astimezone(zone).strftime('%H:%M')
             document['real']['msgs'].append({'t': at, 'who': payload['who'], 'kind': payload['kind'], 'text': payload['text']})
+        document['changes'] = [
+            {'at': payload['at'], 'rule_id': event['rule_id'], 'text': payload['explanation'], 'step': payload.get('step')}
+            for event in connection.execute(
+                f"SELECT * FROM board_events WHERE case_id=? AND event_type IN ({','.join('?' * len(CHANGES))}) ORDER BY id",
+                (row['id'], *CHANGES))
+            for payload in (json.loads(event['payload']),)
+        ]
         return document
 
     def case(self, case_id, zone):
@@ -219,7 +229,75 @@ class BoardStore:
                          for row in connection.execute('SELECT * FROM board_decisions')}
         snapshot = {key: meta[key] for key in META}
         snapshot['cases'] = cases
-        return {'ok': True, 'snapshot': snapshot, 'decisions': decisions}
+        return {'ok': True, 'snapshot': snapshot, 'decisions': decisions, 'applied': meta.get('cursor', 0)}
+
+    def meta(self, key, default=None):
+        with self._connect() as connection:
+            row = connection.execute('SELECT value FROM board_meta WHERE key=?', (key,)).fetchone()
+            return json.loads(row['value']) if row else default
+
+    def finding_keys(self):
+        with self._connect() as connection:
+            return {row[0] for row in connection.execute(
+                "SELECT json_extract(payload,'$.key') FROM board_events WHERE event_type IN ('finding_attached','finding_opened')")}
+
+    def working(self, zone):
+        """Every board case as an editable dict for the rule engine: the stored document, its thread and its tasks."""
+        with self._connect() as connection:
+            cases = {}
+            for row in connection.execute('SELECT * FROM board_cases ORDER BY position'):
+                cases[row['id']] = {
+                    'id': row['id'], 'position': row['position'], 'doc': json.loads(row['document']), 'scope': row['scope'],
+                    'unit_id': row['unit_id'], 'reservation_ids': json.loads(row['reservation_ids']),
+                    'related': json.loads(row['related_case_ids']), 'found_by': row['found_by'],
+                    'msgs': self._document(connection, row, zone)['real']['msgs'],
+                    'tasks': [dict(task) for task in connection.execute(
+                        'SELECT id,team,text,state,owner,rule_id FROM tasks WHERE case_id=? ORDER BY position', (row['id'],))],
+                }
+            return cases
+
+    def save(self, cases, events, cursor=None):
+        """Write back the cases a rule or finding touched, and their events, in one transaction."""
+        timestamp = now()
+        with self._connect() as connection:
+            for case in cases:
+                if case.get('new'):
+                    connection.execute(
+                        '''INSERT INTO board_cases(id,position,document,scope,unit_id,reservation_ids,related_case_ids,found_by,created_at,updated_at)
+                           VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                        (case['id'], case['position'], json.dumps(case['doc'], ensure_ascii=False), case['scope'], case['unit_id'],
+                         json.dumps(case['reservation_ids']), json.dumps(case['related']), case['found_by'], timestamp, timestamp))
+                else:
+                    connection.execute('UPDATE board_cases SET document=?,scope=?,related_case_ids=?,updated_at=? WHERE id=?',
+                                       (json.dumps(case['doc'], ensure_ascii=False), case['scope'], json.dumps(case['related']),
+                                        timestamp, case['id']))
+                for position, task in enumerate(case['tasks']):
+                    connection.execute(
+                        '''INSERT INTO tasks(id,case_id,position,team,text,state,owner,rule_id,created_at,updated_at)
+                           VALUES (?,?,?,?,?,?,?,?,?,?)
+                           ON CONFLICT(id) DO UPDATE SET state=excluded.state, owner=excluded.owner, updated_at=excluded.updated_at
+                           WHERE tasks.state IS NOT excluded.state OR tasks.owner IS NOT excluded.owner''',
+                        (task['id'], case['id'], position, task['team'], task['text'], task['state'], task['owner'],
+                         task['rule_id'], timestamp, timestamp))
+            for case_id, event_type, payload, rule_id in events:
+                self._event(connection, case_id, event_type, payload, timestamp, rule_id)
+            if cursor is not None:
+                connection.execute("INSERT OR REPLACE INTO board_meta(key,value) VALUES ('cursor',?)", (json.dumps(cursor),))
+
+    def reset(self, path, resolve=None, log=None):
+        """Put the board back to the scenario file. Live voice cases share the database and are left alone."""
+        with self._connect() as connection:
+            known = {row['id']: (row['unit_id'], json.loads(row['reservation_ids']))
+                     for row in connection.execute('SELECT id,unit_id,reservation_ids FROM board_cases') if row['unit_id']}
+            # DELETE, not a dropped table: board_events ids must keep rising for the ClickHouse mirror and the copilot cache.
+            for table in BOARD_TABLES:
+                connection.execute(f'DELETE FROM {table}')
+
+        def again(document):
+            # The ids were resolved once already; reuse them so a rehearsal does not wait on ClickHouse.
+            return known[document['id']] if document['id'] in known else resolve(document) if resolve else (None, [])
+
+        return self.seed(path, again, log)
 
     def tick_task(self, case_id, task_id, state, by):
         if state not in ('open', 'done'):

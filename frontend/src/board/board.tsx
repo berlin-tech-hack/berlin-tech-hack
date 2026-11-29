@@ -60,7 +60,7 @@ function line(c: Case, lane: Lane, seat: Seat, teams: Record<TeamKey, string>, d
  * @param props.decisions - Decisions already taken, by case id.
  * @param props.handled - What the AI finished today without a person.
  * @param props.watching - What the AI is keeping an eye on.
- * @param props.landed - The case the latest event belongs to, so its card can glow once.
+ * @param props.landed - The cases the latest event reached, so their cards can glow once.
  * @param props.onOpen - Called with a case id when a card is clicked.
  */
 export function Board(props: {
@@ -72,7 +72,7 @@ export function Board(props: {
   readonly decisions: Readonly<Record<string, Decision>>
   readonly handled: ReadonlyArray<Handled>
   readonly watching: ReadonlyArray<Watch>
-  readonly landed: { readonly caseId: CaseId; readonly step: number } | null
+  readonly landed: { readonly caseIds: ReadonlyArray<CaseId>; readonly step: number } | null
   readonly onOpen: (id: CaseId) => void
 }) {
   const decisionOf = (c: Case) => props.decisions[c.id] ?? null
@@ -87,17 +87,20 @@ export function Board(props: {
           const inLane = byUrgency(props.cases.filter((c) => laneFor(c, props.seat, decisionOf(c)) === lane))
           return (
             <Column key={lane} name={LANE_NAMES[lane]} count={inLane.length}>
-              {inLane.map((c) => (
-                <CaseCard
-                  // A new key on each event restarts the glow when the same case gets news twice in a row.
-                  key={props.landed?.caseId === c.id ? `${c.id}@${props.landed.step}` : c.id}
-                  c={c}
-                  now={props.now}
-                  line={line(c, lane, props.seat, props.teams, decisionOf(c))}
-                  landedAt={props.landed?.caseId === c.id ? props.landed.step : null}
-                  onOpen={() => props.onOpen(c.id)}
-                />
-              ))}
+              {inLane.map((c) => {
+                const landedAt = props.landed?.caseIds.includes(c.id) ? props.landed.step : null
+                return (
+                  <CaseCard
+                    // A new key on each event restarts the glow when the same case gets news twice in a row.
+                    key={landedAt === null ? c.id : `${c.id}@${landedAt}`}
+                    c={c}
+                    now={props.now}
+                    line={line(c, lane, props.seat, props.teams, decisionOf(c))}
+                    landedAt={landedAt}
+                    onOpen={() => props.onOpen(c.id)}
+                  />
+                )
+              })}
               {lane === "ai" && <Watching watching={props.watching} />}
             </Column>
           )

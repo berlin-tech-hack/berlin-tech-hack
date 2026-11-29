@@ -3,6 +3,8 @@ import { useState, type ReactNode } from "react"
 
 import { guestNames, type Case } from "@/domain/case"
 
+import { RulePill } from "./rule-pill"
+
 function Pairs({ rows }: { readonly rows: ReadonlyArray<readonly [string, string]> }) {
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5 text-sm">
@@ -86,8 +88,17 @@ export function Details(props: { readonly c: Case; readonly related: ReadonlyArr
       <Section title="Booking and flat">
         <Pairs rows={bookingRows(props.c)} />
       </Section>
+      {props.c.evidence.map((evidence) => (
+        <Section key={evidence.ruleId + evidence.title} title="Found in the data">
+          <div className="mb-2">
+            <RulePill id={evidence.ruleId} />
+          </div>
+          <Pairs rows={evidence.facts} />
+        </Section>
+      ))}
       {props.related.length > 0 && (
-        <Section title="Also in this flat">
+        // Rules link cases across a building too, so these are not always in the same flat.
+        <Section title="Linked cases">
           <Related cases={props.related} />
         </Section>
       )}

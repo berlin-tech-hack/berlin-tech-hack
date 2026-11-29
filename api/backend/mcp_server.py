@@ -5,7 +5,9 @@ import os
 import secrets
 import telemetry
 from copilot import Copilot, StaffData
-from threading import RLock
+from detectors import run_detectors
+from replay import Replay
+from threading import RLock, Thread
 from mcp.server.fastmcp import FastMCP, Context
 from starlette.requests import Request
 from zoneinfo import ZoneInfo
@@ -23,6 +25,7 @@ log=logging.getLogger('arbio-mcp')
 server=FastMCP('Arbio Guest Operations',host='127.0.0.1',port=int(os.getenv('MCP_PORT','8000')),stateless_http=True,json_response=True)
 ops=None
 board=None
+replay=None
 lock=RLock()
 
 
@@ -162,7 +165,7 @@ def timezone_name():
 def staff_route(path,method='GET',locked=True):
     """Register a JSON route for the local staff UI: CORS, local callers only, one lock.
 
-    locked=False runs the handler in a worker thread without the lock; it must take the lock itself.
+    locked=False is for handlers that call Gemini or ClickHouse: they run in a worker thread and take the lock themselves.
     """
     def register(read):
         @server.custom_route(path,methods=[method,'OPTIONS'])
@@ -180,8 +183,9 @@ def staff_route(path,method='GET',locked=True):
                 return JSONResponse({'ok':False,'error':'The body must be a JSON object.','code':'invalid_json'},status_code=400,headers=headers)
             if locked:
                 with lock: result=read(request) if body is None else read(request,body)
-            else:
-                result=await asyncio.to_thread(read,request,body)
+            else: result=await asyncio.to_thread(read,request,body)
+            # Keeps ClickHouse's case_events current without waiting for the phone agent's next tool call.
+            if method=='POST': Thread(target=telemetry.mirror_case_events,daemon=True).start()
             status=200 if result.get('ok') else 404 if result.get('code') in ('case_not_found','task_not_found') else 400
             return JSONResponse(result,status_code=status,headers=headers)
         return route
@@ -254,6 +258,24 @@ def case_reply(request,body):
         result['sms']=ops.text_guest(reservation_id,text)
     return result
 
+@staff_route('/api/events',method='POST',locked=False)
+def board_event(request,body):
+    if body.get('replay')=='next': return replay.next()
+    case_id,text=str(body.get('case_id') or ''),message_text(body.get('text'))
+    if not case_id or not text: return {'ok':False,'error':'Send {replay:"next"} or a case_id and text.','code':'invalid_request'}
+    return replay.event(case_id,text,person(body.get('who')) or None)
+
+@staff_route('/api/replay/reset',method='POST',locked=False)
+def replay_reset(request,body):
+    return replay.reset()
+
+def report(traces):
+    # Telemetry writes to ClickHouse; a click on the replay bar must not wait for it.
+    def send():
+        for trace in traces: telemetry.log_trace(**trace)
+        telemetry.mirror_case_events()
+    Thread(target=send,daemon=True).start()
+
 if __name__=='__main__':
     required('MCP_API_TOKEN')
     # Read the imported metadata from disk; ingestion and MCP must use same snapshot.
@@ -265,6 +287,12 @@ if __name__=='__main__':
     board=BoardStore(CASE_DB)
     seeded=board.seed(BOARD_SNAPSHOT,ids_resolver(repo),log)
     log.info('Board: %s',f'seeded {seeded} cases from {BOARD_SNAPSHOT}' if seeded else 'cases already stored')
+    # Own clients: the detectors run outside the lock, beside tool calls that use the shared reader.
+    reader,staff=db(),db(False)
+    replay=Replay(board,ZoneInfo(timezone_name()),lock,BOARD_SNAPSHOT,ids_resolver(repo),
+                  lambda open_cases: run_detectors(reader,snapshot,open_cases,staff_client=staff),report=report)
+    found,_=replay.seed_findings()
+    log.info('Detectors: %s new findings on the board',len([c for c in found if c['rule_id'].startswith('detector.')]))
     # The copilot is staff-side and reads the staff-only tables; the phone agent keeps the reader client.
     copilot=Copilot(repo,StaffData(db(False)),board,store,ZoneInfo(timezone_name()),snapshot)
     chat=Chat(ops,lock,timezone_name())

@@ -118,6 +118,7 @@ export function toCase(live: LiveCase): Case {
               state: "open",
               by: null,
               handledByAi: false,
+              ruleId: null,
             },
           ]
         : [],
@@ -144,6 +145,8 @@ export function toCase(live: LiveCase): Case {
     ],
     messages: live.history,
     relatedIds: [],
+    changes: [],
+    evidence: [],
     facts: ticketFacts,
     reasoning: {
       why:

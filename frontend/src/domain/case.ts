@@ -23,6 +23,24 @@ export type Task = {
   readonly by: string | null
   /** Open tasks the AI handles do not make a case "need" the team. */
   readonly handledByAi: boolean
+  /** The rule that added the task, or null when a person or the scenario did. */
+  readonly ruleId: string | null
+}
+
+/** Something a rule or a detector changed on a case by itself, and why. */
+export type RuleChange = {
+  readonly at: string
+  readonly ruleId: string
+  readonly text: string
+  /** The replayed event that caused it, counted from 1, or null when the detectors found it. */
+  readonly step: number | null
+}
+
+/** What a data detector found, as the numbers and times its query returned. */
+export type Evidence = {
+  readonly ruleId: string
+  readonly title: string
+  readonly facts: ReadonlyArray<readonly [label: string, value: string]>
 }
 
 /** One message or event in a case's history. */
@@ -140,6 +158,9 @@ export type Case = {
   readonly facts: ReadonlyArray<readonly [label: string, value: string]>
   readonly reasoning: Reasoning
   readonly draft: string | null
+  /** Oldest first. */
+  readonly changes: ReadonlyArray<RuleChange>
+  readonly evidence: ReadonlyArray<Evidence>
 }
 
 const RANK: Record<Urgency, number> = { Urgent: 0, High: 1, Medium: 2, Low: 3 }
