@@ -279,6 +279,12 @@ class CaseStore:
             ticket = connection.execute('SELECT * FROM tickets WHERE id=?', (ticket_id,)).fetchone()
             return self._row(ticket), True
 
+    def clear(self):
+        """Remove every live case; their events, tickets and guest updates go with them by cascade."""
+        with self._connect() as connection:
+            for (case_id,) in connection.execute('SELECT id FROM cases').fetchall():
+                connection.execute('DELETE FROM cases WHERE id=?', (case_id,))
+
     def retitle_ticket(self, case_id, title):
         with self._connect() as connection:
             connection.execute('UPDATE tickets SET title=?,updated_at=? WHERE case_id=?', (title, now(), case_id))
