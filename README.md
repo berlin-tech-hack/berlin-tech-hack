@@ -14,33 +14,7 @@ All data is Arbio's fictional dataset in `api/data/`. Guest names in it are made
 
 ## Architecture
 
-```mermaid
-flowchart TB
-  subgraph L1["Layer 1: solve it without a person"]
-    Phone["Guest phone call"] --> Voice["LiveKit voice agent<br/>Deepgram STT, Gemini, Gradium TTS"]
-    Chat["Guest chat (OTA mock)"] --> ChatSvc["chat.py: Gemini with the same tools"]
-    Voice -->|MCP, bearer token| Ops["Operations: 6 playbooks,<br/>verified-guest tools"]
-    ChatSvc --> Ops
-    Ops -->|send_guest_sms| Vonage["Vonage SMS"]
-  end
-  subgraph L2["Layer 2: copilot for the human"]
-    Board["Staff board (React)"] -->|/api/cases/:id/copilot| Copilot["copilot.py: scoped dossier,<br/>structured Gemini output"]
-    Board -->|/api/cases/:id/reply| Reply["Reply to guest thread, optional SMS"]
-  end
-  subgraph L3["Layer 3: detect and mutate tickets"]
-    Detect["detectors.py: 4 ClickHouse SQL detectors"] --> Rules["rules.py: deterministic rules,<br/>Gemini only classifies event text"]
-    Replay["Replay bar: POST /api/events"] --> Rules
-    Rules --> Board
-  Board -. known building cause .-> Ops
-  end
-  CH[("ClickHouse<br/>Arbio data, case_events, agent_traces")]
-  SQ[("SQLite<br/>cases, tasks, board, outbox")]
-  Ops --> SQ
-  Rules --> SQ
-  Copilot --> CH
-  Detect --> CH
-  SQ -. mirrored .-> CH
-```
+<img width="1006" height="2207" alt="image" src="https://github.com/user-attachments/assets/a05207b7-5922-4331-b647-39e9bdd99c2a" />
 
 - ClickHouse holds the imported dataset and the analytics: detectors, event history, agent traces.
 - SQLite (`api/state/cases.sqlite3`) holds mutable workflow state: cases, tasks, decisions, messages, outbox.
