@@ -36,7 +36,7 @@ class Operations:
         if parsed.tzinfo is None: parsed=parsed.replace(tzinfo=timezone.utc)
         self.snapshot_at=parsed
         self.snapshot_date=parsed.date()
-        self.case_store=case_store; self.sessions={}; self.attempts={}; self.chats=set()
+        self.case_store=case_store; self.sessions={}; self.attempts={}; self.chats=set(); self.wifi_noted=set()
         # A resumed case was opened by an earlier call, so the store alone cannot say where this call's spoken turns go.
         self.call_cases={}
     def verify(self, call_id, booking_reference, last_name):
@@ -80,6 +80,15 @@ class Operations:
         if not r or not self.stay_current(r): return err('No current reservation with this id.',code='reservation_not_current')
         # A message thread lasts the whole stay, not one phone call.
         self.sessions[call_id]=(r['resourceId'],time.monotonic()+12*3600); self.chats.add(call_id)
+        return {'ok':True,'first_name':r.get('guest',{}).get('firstName')}
+    def bind_call(self, call_id, reservation_id):
+        """Bind a voice call started from the guest's platform thread, where the platform already knows the guest.
+
+        Unlike bind, the call stays out of self.chats, so its cases are tagged as calls, and it lasts as long as a verified call.
+        """
+        r=self.repo.booking(str(reservation_id or '').strip()) if reservation_id else None
+        if not r or not self.stay_current(r): return err('No current reservation with this id.',code='reservation_not_current')
+        self.sessions[call_id]=(r['resourceId'],time.monotonic()+1800)
         return {'ok':True,'first_name':r.get('guest',{}).get('firstName')}
     def _booking(self,call_id):
         rid,expiry=self.sessions.get(call_id,('',0))
@@ -144,6 +153,14 @@ class Operations:
         if not wifi.get('ssid') or not wifi.get('password'):
             return err('Wi-Fi credentials are unavailable for this apartment.',code='wifi_credentials_unavailable')
         self._audit(call_id,booking,'wifi_credentials_released',booking['unitResourceId'])
+        if call_id not in self.chats and call_id not in self.wifi_noted and self._workflow_ready():
+            # Texting the password reads it a second time; one call is one line in the feed.
+            self.wifi_noted.add(call_id)
+            # A question answered on the phone has no playbook; a case resolved on the spot is what puts it in "Done today".
+            # The chat records its own answers, and an open case of this type means the call already has its line.
+            case,created=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],
+                {'issue_type':'call_wifi','id':'guest_call_answer','version':1},call_id)
+            if created: self.case_store.resolve_case(case['id'],'Wi-Fi details given on the guest call')
         return {
             'ok':True,
             'network':wifi['ssid'],

@@ -56,6 +56,7 @@ the guest's safety and local emergency services; never claim Arbio called emerge
 If the guest reaches a reviewed resolved outcome, call resolve_case with what worked and tell them
 the issue is resolved. If the workflow recommends escalation, call escalate_case once with a
 concise factual summary and tell the guest which team owns the open ticket.
+Never read a ticket or case identifier aloud; nobody can use one on a phone call. Say which team has it and what happens next.
 After a ticket is created, offer an email confirmation. Call queue_guest_update only after the
 guest explicitly agrees to email, using update_type ticket_created and consent_confirmed true.
 Say that the update is queued in this demo, not that it was sent or delivered. Use get_case_status
@@ -72,19 +73,23 @@ Do not claim to have contacted a person, transferred a call, made a booking, cha
 sent an email, or completed work that a tool result does not explicitly confirm.
 Ask whether the suggested solution worked. Do not invent details or read tool names aloud.'''
 
+PRE_VERIFIED = '''
+This caller is already verified from their booking chat as {first_name}. Never ask for a booking reference or surname
+and do not try to verify them; the tools are already scoped to their booking. Go straight to helping.'''
+
 def mcp_url():
     return os.getenv('ARBIO_MCP_URL','http://127.0.0.1:8000/mcp')
 
-def arbio_tools(call_id):
+TOOLS=['verify_guest','get_reservation','get_apartment','get_wifi_credentials',
+       'get_guest_access_instructions','get_lock_status','get_backup_key','search_knowledge',
+       'start_support_case','record_case_step','resolve_case','escalate_case',
+       'queue_guest_update','get_case_status','send_guest_sms']
+
+def arbio_tools(call_id,pre_verified=False):
     url=mcp_url()
     token=os.environ['MCP_API_TOKEN']
     return [mcp.MCPToolset(id='arbio-tools',mcp_server=mcp.MCPServerHTTP(
-        url,transport_type='streamable_http',allowed_tools=[
-            'verify_guest','get_reservation','get_apartment','get_wifi_credentials',
-            'get_guest_access_instructions','get_lock_status','get_backup_key','search_knowledge',
-            'start_support_case','record_case_step','resolve_case','escalate_case',
-            'queue_guest_update','get_case_status','send_guest_sms',
-        ],headers={'Authorization':'Bearer '+token,'X-Arbio-Call-Id':call_id}))]
+        url,transport_type='streamable_http',allowed_tools=[t for t in TOOLS if not (pre_verified and t=='verify_guest')],headers={'Authorization':'Bearer '+token,'X-Arbio-Call-Id':call_id}))]
 
 def arbio_llm():
     return inference.LLM(model=os.getenv('ARBIO_LLM_MODEL','google/gemini-3.8-flash'))

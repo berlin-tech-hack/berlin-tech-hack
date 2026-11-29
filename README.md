@@ -111,6 +111,7 @@ Staff HTTP API, served by `api/backend/mcp_server.py`. Local callers only; brows
 | `POST /api/cases/:id/decisions` | Record a decision; `null` undoes it |
 | `POST /api/cases/:id/messages` | Add a message: `text`, `kind` (`guest`, `auto`, `staff`), `who` |
 | `POST /api/calls/:call_id/turns` | One spoken turn from the phone agent (`role`, `text`; MCP bearer token). Held until the call has a case, then stored with credentials redacted |
+| `POST /api/voice/token` | Start a browser call from the guest thread: `reservation_id` of a current stay. Binds a new call id to that booking server-side and returns `url`, `token` and `call_id`; the token dispatches the agent (`AGENT_NAME`), which skips `verify_guest` and greets the guest by first name |
 | `POST /api/cases/:id/reply` | Staff reply into the guest thread; `sms: true` also texts the guest through Vonage |
 | `POST /api/events` | `{replay: "next"}` plays the next scripted event, or `{case_id, text}` injects one |
 | `POST /api/replay/reset` | Reset the replayed day |
@@ -212,8 +213,8 @@ After the fixes: 0 critical, 0 high, 1 medium, 3 low.
 
 - Local prototype. Booking reference plus surname is a mock check, not real authentication.
 - The email update is an outbox only; nothing is sent.
-- Live voice turns reach the case screen through `POST /api/calls/:call_id/turns`. This is tested against the backend but not yet on a real call.
-- Not yet run end to end with live voice keys.
+- A browser call from the guest thread (29 Nov) ran end to end with live keys: agent captions, MCP tool calls and live turns on the case. It was tested with typed text only; spoken input through a real microphone was not tested.
+- The "Call guest line" button in the guest thread trusts the local staff UI to pick the reservation, like the chat does. It is a demo stand-in for the guest's own platform login.
 
 ## License
 

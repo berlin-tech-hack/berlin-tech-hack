@@ -3,7 +3,13 @@
 The guest speaks before verification, so a call has no case yet; its turns wait here until
 start_support_case gives the call one, then land in the order they were said.
 """
+import base64
+import hashlib
+import hmac
+import json
 import re
+import secrets as token_bytes
+import time
 
 from chat import booking_secrets
 from copilot import HIDDEN, scrub
@@ -45,3 +51,34 @@ class Voice:
                 return result
             call['posted'] += 1; posted += 1
         return {'ok': True, 'case_id': case_id, 'posted': posted}
+
+
+def _b64(data):
+    return base64.urlsafe_b64encode(data).rstrip(b'=').decode()
+
+
+def livekit_token(api_key, api_secret, claims):
+    """An HS256 JWT in the shape livekit-api's AccessToken writes; the backend venv does not carry that package."""
+    head = _b64(json.dumps({'alg': 'HS256', 'typ': 'JWT'}, separators=(',', ':')).encode())
+    body = _b64(json.dumps(claims, separators=(',', ':')).encode())
+    signature = hmac.new(api_secret.encode(), f'{head}.{body}'.encode(), hashlib.sha256).digest()
+    return f'{head}.{body}.{_b64(signature)}'
+
+
+def browser_call(ops, reservation_id, url, api_key, api_secret, agent_name, ttl=600):
+    """Start a call from the guest's platform thread: bind a fresh call id here, then let the token dispatch the agent.
+
+    The token reaches the browser, so it carries only the first name the agent greets with, never the reservation.
+    """
+    call_id = token_bytes.token_hex(16)
+    bound = ops.bind_call(call_id, reservation_id)
+    if not bound['ok']:
+        return bound
+    now = int(time.time())
+    metadata = json.dumps({'call_id': call_id, 'pre_verified': True, 'guest_first_name': bound['first_name'] or ''})
+    claims = {
+        'iss': api_key, 'sub': f'guest-{call_id[:8]}', 'nbf': now, 'exp': now + ttl,
+        'video': {'room': f'arbio-call-{call_id}', 'roomJoin': True, 'canPublish': True, 'canSubscribe': True, 'canPublishData': True},
+        'roomConfig': {'agents': [{'agentName': agent_name, 'metadata': metadata}]},
+    }
+    return {'ok': True, 'url': url, 'token': livekit_token(api_key, api_secret, claims), 'call_id': call_id}

@@ -1,3 +1,5 @@
+import base64
+import json
 import sys
 import tempfile
 import unittest
@@ -7,7 +9,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from case_store import CaseStore
 from operations import Operations
 from test_operations import FakeRepository
-from voice import Voice
+from voice import Voice, browser_call, livekit_token
 
 CALL='a'*32
 
@@ -30,5 +32,26 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual([line['who'] for line in lines][-4:],['A','AI agent','AI agent','AI agent'])
         self.assertTrue(lines[-4]['text'].startswith('My Wi-Fi is down'))
         self.assertIn('demo-net',lines[-3]['text'])
+
+    def test_browser_call_token_names_no_booking_and_binds_only_a_current_stay(self):
+        temp=tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        ops=Operations(FakeRepository(),'2026-11-28T10:00:00+01:00',CaseStore(Path(temp.name)/'cases.sqlite3'))
+        for reservation_id in ('rsv-unknown',None):
+            refused=browser_call(ops,reservation_id,'wss://lk','key','sekret','agent')
+            self.assertFalse(refused['ok']); self.assertNotIn('token',refused)
+        later=Operations(FakeRepository(),'2026-12-05T10:00:00+01:00',CaseStore(Path(temp.name)/'later.sqlite3'))
+        self.assertFalse(browser_call(later,'rsv-1','wss://lk','key','sekret','agent')['ok'])
+        call=browser_call(ops,'rsv-1','wss://lk','key','sekret','agent')
+        head,body,_=call['token'].split('.')
+        claims=json.loads(base64.urlsafe_b64decode(body+'='*(-len(body)%4)))
+        self.assertEqual(json.loads(claims['roomConfig']['agents'][0]['metadata']),{'call_id':call['call_id'],'pre_verified':True,'guest_first_name':'A'})
+        self.assertEqual(claims['video']['room'],'arbio-call-'+call['call_id'])
+        self.assertNotIn('rsv-1',json.dumps(claims)); self.assertNotIn('Müller',json.dumps(claims,ensure_ascii=False))
+        self.assertEqual(call['token'],livekit_token('key','sekret',claims))
+        # The call reaches its own booking's tools without verify_guest, and its cases count as calls, not chats.
+        self.assertEqual(ops.wifi_credentials(call['call_id'])['password'],'secret')
+        case_id=ops.start_case(call['call_id'],'wifi')['case']['id']
+        self.assertEqual(ops.case_store.get_case(case_id)['reservation_id'],'rsv-1')
+        self.assertNotIn(call['call_id'],ops.chats)
 
 if __name__=='__main__': unittest.main()
