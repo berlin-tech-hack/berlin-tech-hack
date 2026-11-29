@@ -354,6 +354,9 @@ class Operations:
             created=True
         elif current and current['status'] in ('open','escalated') and current['issue_type']!='voice_call':
             detail=self.case_store.detail(current['id'])
+            # The spoken-phrase backup may have opened this ticket before the model named the request.
+            if wanted and (detail['ticket'] or {}).get('title')==HANDOFF_TITLE:
+                self.case_store.retitle_ticket(current['id'],wanted); detail=self.case_store.detail(current['id'])
             return {'ok':True,'created':False,'case':self._public_case(current),'ticket':detail['ticket'],
                     'message':'The existing support case remains responsible for this request.'}
         else:
