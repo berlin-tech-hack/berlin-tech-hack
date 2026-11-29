@@ -127,6 +127,15 @@
   h2 {
     letter-spacing: -0.02em;
   }
+  /* Tailwind v4 dropped the pointer cursor on buttons. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="checkbox"]:not([data-disabled]),
+  [role="option"]:not([data-disabled]),
+  label:has([role="checkbox"]),
+  summary {
+    cursor: pointer;
+  }
 }
 
 @utility label-mono {
