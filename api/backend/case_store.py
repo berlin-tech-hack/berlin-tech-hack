@@ -124,6 +124,7 @@ class CaseStore:
                     'call_id': call_id,
                     **({'channel': channel} if channel else {}),
                     **({'live_call': True} if book['issue_type']=='voice_call' else {}),
+                    **({'live_chat': True} if book['issue_type']=='chat_thread' else {}),
                 }), timestamp),
             )
             created = connection.execute('SELECT * FROM cases WHERE id=?', (case_id,)).fetchone()
@@ -144,14 +145,14 @@ class CaseStore:
         return self.get_case(case_id)
 
     def promote_call(self, case_id, reservation_id, unit_id, book):
-        """Turn the one live-call record into its diagnosed support case."""
+        """Turn a live call or chat placeholder into its diagnosed support case."""
         timestamp = now()
         with self._connect() as connection:
             row = connection.execute('SELECT * FROM cases WHERE id=?', (case_id,)).fetchone()
             if not row:
                 raise CaseStoreError('case_not_found', 'Support case not found.')
-            if row['status'] != 'open' or row['issue_type'] != 'voice_call':
-                raise CaseStoreError('call_not_promotable', 'The live call already has a workflow.')
+            if row['status'] != 'open' or row['issue_type'] not in ('voice_call', 'chat_thread'):
+                raise CaseStoreError('call_not_promotable', 'The live conversation already has a workflow.')
             # A guest calling back about an issue that is still open resumes that case; promoting would break the one-active-case index.
             if connection.execute(
                 "SELECT 1 FROM cases WHERE reservation_id=? AND issue_type=? AND status IN ('open','escalated')",

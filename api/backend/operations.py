@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from case_store import CaseStoreError
 from playbooks import escalation_policy, outcome_policy, playbook as get_playbook, render_step
 from sms import send_sms
-from staff_view import TEAM_LABELS, board_case, channel
+from staff_view import TEAM_LABELS, board_case, channel, issue_title
 
 # Explicitly reviewed guest-safe summaries of specific source revisions. No raw
 # knowledge articles, access codes, staff contacts, or future scenarios returned.
@@ -313,8 +313,8 @@ class Operations:
                 'note':'The case moves to Done today after the spoken assistant turn is posted.'}
 
     def _promote(self,current,booking,book):
-        """Turn this call's open live-call record into the case for book, or None when it cannot be."""
-        if not (current and current['status']=='open' and current['issue_type']=='voice_call'): return None
+        """Turn this conversation's live placeholder into the case for book, or None when it cannot be."""
+        if not (current and current['status']=='open' and current['issue_type'] in ('voice_call','chat_thread')): return None
         return self.case_store.promote_call(current['id'],booking['resourceId'],booking['unitResourceId'],book)
 
     def start_call(self,call_id):
@@ -330,6 +330,21 @@ class Operations:
         booking=self._booking(call_id)
         if created and booking: case=self.case_store.bind_case(case['id'],booking['resourceId'],booking['unitResourceId'])
         self.call_cases[call_id]=case['id']
+        return {'ok':True,'created':created,'case':self._public_case(case)}
+
+    def start_chat(self,thread_id):
+        """Persist the guest chat before Gemini starts working, so the board can show it live."""
+        booking=self._booking(thread_id)
+        if not booking: return err('Open a verified guest thread first.',code='verification_required')
+        if not self._workflow_ready(): return err('Case workflow is unavailable.',code='workflow_unavailable')
+        current=self.case_store.get_case(self.call_cases.get(thread_id,''))
+        if current and current['status'] in ('open','escalated'):
+            return {'ok':True,'created':False,'case':self._public_case(current)}
+        book={'issue_type':'chat_thread','id':'live_guest_chat','version':1}
+        case,created=self.case_store.create_case(
+            booking['resourceId'],booking['unitResourceId'],book,thread_id,'chat'
+        )
+        self.call_cases[thread_id]=case['id']
         return {'ok':True,'created':created,'case':self._public_case(case)}
 
     def mark_answer_pending(self,call_id,summary=None):
@@ -348,14 +363,14 @@ class Operations:
         current=self.case_store.get_case(self.call_cases.get(call_id,''))
         book={'issue_type':'guest_question','id':'guest_question_handover','version':1}
         # The model writes this from the guest's words, so it is cut short and kept to one line before it becomes a card title.
-        wanted=' '.join(str(request or '').split())[:90].rstrip('.'); first=(booking.get('guest') or {}).get('firstName') or 'The guest'
+        wanted=issue_title(request) if str(request or '').strip() else ''; first=(booking.get('guest') or {}).get('firstName') or 'The guest'
         case=self._promote(current,booking,book)
         if case:
             created=True
         elif current and current['status'] in ('open','escalated') and current['issue_type']!='voice_call':
             detail=self.case_store.detail(current['id'])
             # The spoken-phrase backup may have opened this ticket before the model named the request.
-            if wanted and (detail['ticket'] or {}).get('title')==HANDOFF_TITLE:
+            if wanted and current['issue_type'] in ('guest_question','guest_chat') and (detail['ticket'] or {}).get('title')!=wanted:
                 self.case_store.retitle_ticket(current['id'],wanted); detail=self.case_store.detail(current['id'])
             return {'ok':True,'created':False,'case':self._public_case(current),'ticket':detail['ticket'],
                     'message':'The existing support case remains responsible for this request.'}

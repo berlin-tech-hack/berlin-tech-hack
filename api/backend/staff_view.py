@@ -6,6 +6,7 @@ urgent, what was already tried and what to do next. These pure functions build
 that picture; they never touch a database and never return credentials,
 contact details or raw operational notes.
 """
+import re
 from datetime import datetime, timedelta, timezone
 
 from playbooks import outcome_policy
@@ -29,6 +30,26 @@ CALL_DROPPED_AFTER = timedelta(minutes=20)
 def words(identifier):
     text = str(identifier or '').replace('_', ' ').strip()
     return text[:1].upper() + text[1:]
+
+
+def issue_title(text, limit=90):
+    """Turn a guest sentence into a short factual fallback title without inventing details."""
+    clean = ' '.join(str(text or '').split()).strip()
+    clean = re.sub(r'^(?:hello|hi|hey|hallo|good (?:morning|afternoon|evening))\b[\s,.!:-]*', '', clean, flags=re.I)
+    match = re.search(
+        r'\b(?:issue|problem)\s+(?:with|in)\s+(?:the\s+|my\s+|our\s+)?([^,.!?;]+)',
+        clean,
+        flags=re.I,
+    )
+    if match:
+        subject = re.split(r'\b(?:and|but|because)\b', match.group(1), maxsplit=1, flags=re.I)[0].strip()
+        if subject:
+            clean = subject if re.search(r'\b(?:issue|problem)\b', subject, re.I) else f'{subject} issue'
+    clean = clean.rstrip('.') or 'Guest request needs a reply'
+    clean = clean[:1].upper() + clean[1:]
+    if len(clean) > limit:
+        clean = clean[:limit - 1].rstrip(' ,;:-') + '…'
+    return clean
 
 
 def _clock(timestamp, zone):
@@ -77,6 +98,7 @@ def _history(events, zone):
         kind, payload = event['event_type'], event['payload']
         if kind == 'case_started':
             text = ('Call connected; waiting to identify the guest and request.' if payload.get('live_call') else
+                    'Guest message received; Arbio Support started working on it.' if payload.get('live_chat') else
                     "Answered the guest's message and started the playbook." if chat else
                     'Answered the call, verified the booking and started the playbook.')
             lines.append({'at': at, 'who': 'AI agent', 'kind': 'auto', 'text': text})
@@ -139,6 +161,8 @@ def board_case(detail, booking, flat, city, book, zone, now=None):
         holder, headline, action_label = 'ai', 'completed', None
         if case['issue_type'] in ('voice_call', 'voice_info'):
             title = 'Guest call'
+        elif case['issue_type'].startswith('chat_') or case['issue_type'] == 'guest_chat':
+            title = 'Guest chat'
         next_action = 'Completed'
         summary = case['summary'] or f"The {issue} request was completed."
         reply = None
@@ -170,17 +194,29 @@ def board_case(detail, booking, flat, city, book, zone, now=None):
             title, headline = 'Guest call', 'live now'
             next_action = 'Call in progress — booking and request details are updating automatically'
             summary = 'Arbio Support is speaking with the guest. Booking and request details will appear here as they are confirmed.'
+        elif case['issue_type']=='chat_thread':
+            title, headline = 'Guest chat', 'live now'
+            next_action = 'Chat in progress — the conversation and next step are updating automatically'
+            summary = 'Arbio Support is messaging with the guest. The conversation will appear here as it develops.'
         else:
             next_action = f"{'In the chat' if chat else 'On the call'} with {guest['first']}: step {min(case['current_step'] + 1, total)} of {total}"
             summary = f"Arbio Support is working through the {issue} playbook with the guest."
         reply = None
 
+    generic_handoffs = {'Answer the guest question', 'Reply to the guest chat'}
+    handoff_title = ticket['title'] if ticket else ''
+    if ticket and case['issue_type'] in ('guest_question', 'guest_chat') and handoff_title in generic_handoffs:
+        # Older stored handoffs keep their generic ticket title. Recover a useful board headline
+        # from the redacted transcript so they improve immediately without a data migration.
+        handoff_title = issue_title(next((line['text'] for line in reversed(history) if line['kind'] == 'guest'), handoff_title))
+    precise_handoff = ticket and case['issue_type'] in ('guest_question', 'guest_chat') and handoff_title not in generic_handoffs
+
     return {
         'id': case['id'],
         'issue_type': case['issue_type'],
         'status': 'call_dropped' if dropped else case['status'],
-        # A handed-over request is titled by what the guest wants; "Guest question: not solved" tells the reader nothing.
-        'title': ticket['title'] if ticket and case['issue_type'] == 'guest_question' and ticket['title'] != 'Answer the guest question' else f"{title}: {headline}",
+        # A handed-over request is titled by what the guest wants; its board column already says a person is needed.
+        'title': handoff_title if precise_handoff else f"{title}: {headline}",
         'flat': flat,
         'city': CITIES.get(city, city),
         'holder': holder,
