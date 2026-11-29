@@ -1,3 +1,5 @@
+import { useState } from "react"
+
 import { DueMark } from "@/board/due-mark"
 import { guestNames, lastWords, type Case, type TeamKey } from "@/domain/case"
 import type { ClockMinutes } from "@/domain/clock"
@@ -5,9 +7,10 @@ import { effects, tasksAfter, type Decision } from "@/domain/decision"
 import { LANE_NAMES } from "@/domain/lane"
 
 import { Activity } from "./activity"
+import { CopilotPanel } from "./copilot"
 import { DecisionBlock } from "./decision-block"
 import { Details } from "./details"
-import { ReplyDock } from "./reply-dock"
+import { ReplyDock, type Picked, type SendReply } from "./reply-dock"
 import { Todos } from "./todos"
 
 function whoseMove(c: Case, teams: Record<TeamKey, string>, decision: Decision | null): string {
@@ -39,6 +42,7 @@ function flags(c: Case): ReadonlyArray<readonly [string, string]> {
  * @param props.onDecide - Called with the decision when the person takes one.
  * @param props.onUndo - Called when the person takes the decision back.
  * @param props.onTick - Saves a task as done or open again, or null when ticks are not saved.
+ * @param props.onReply - Sends a reply through the backend, or null when replies stay on screen.
  */
 export function CaseView(props: {
   readonly c: Case
@@ -49,8 +53,10 @@ export function CaseView(props: {
   readonly onDecide: (decision: Decision) => void
   readonly onUndo: () => void
   readonly onTick: ((taskId: string, done: boolean) => void) | null
+  readonly onReply: SendReply | null
 }) {
   const { c, decision } = props
+  const [picked, setPicked] = useState<Picked | null>(null)
   const said = lastWords(c)
   const outcome = decision && c.next._tag === "Decision" && c.next.aftermath ? effects(c.next.aftermath, decision) : null
   // Messages already shown as the guest's words are left out of the activity, so nothing is read twice.
@@ -106,13 +112,14 @@ export function CaseView(props: {
             <Activity messages={history} justNow={outcome?.activity ?? null} />
           </div>
           <div className="space-y-8">
+            <CopilotPanel caseId={c.id} teams={props.teams} onUse={(text) => setPicked((p) => ({ text, n: (p?.n ?? 0) + 1 }))} />
             <Todos tasks={tasksAfter(c, decision)} teams={props.teams} onTick={props.onTick} />
             <Details c={c} related={props.related} />
           </div>
         </div>
       </div>
 
-      <ReplyDock guests={c.guests} draft={outcome?.reply ?? c.draft} />
+      <ReplyDock guests={c.guests} draft={outcome?.reply ?? c.draft} picked={picked} onSend={props.onReply} />
     </div>
   )
 }

@@ -3,6 +3,7 @@ import { useMemo, useReducer } from "react"
 import { decideCase, loadBoard, tickTask } from "./api/board"
 import { advanceCase, loadCases } from "./api/cases"
 import { loadHandled, mergeHandled } from "./api/handled"
+import { sendReply } from "./api/reply"
 import { usePolled } from "./api/use-polled"
 import { initial, reduce } from "./app-state"
 import { Board } from "./board/board"
@@ -90,6 +91,16 @@ export function App({ snapshot: bundled }: { readonly snapshot: Snapshot }) {
                       // Written like the scripted ticks, "Lena, 09:04", on the replayed day's clock.
                       const by = done ? `${state.seat.person.split(" ")[0]}, ${Clock.format(now)}` : null
                       void tickTask(openCase.id, taskId, done ? "done" : "open", by).finally(refreshBoard)
+                    }
+                  : null
+              }
+              onReply={
+                openIsLive || board.saved
+                  ? async (text, sms) => {
+                      const outcome = await sendReply(openCase.id, text, state.seat.person, sms)
+                      if (openIsLive) refreshCases()
+                      else refreshBoard()
+                      return outcome
                     }
                   : null
               }
