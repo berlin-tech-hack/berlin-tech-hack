@@ -128,10 +128,21 @@ def board_case(detail, booking, flat, city, book, zone, now=None):
     issue = title if title.startswith('Wi-Fi') else title[:1].lower() + title[1:]
     idle = now - datetime.fromisoformat(case['updated_at'])
     chat = channel(events) == 'chat'
+    resolved = case['status'] == 'resolved'
     # A chat thread that goes quiet is a guest who has not replied yet, not a dropped call.
     dropped = not chat and case['status'] == 'open' and idle > CALL_DROPPED_AFTER
 
-    if ticket:
+    if resolved:
+        priority = (ticket or {}).get('priority') or (book or {}).get('escalation', {}).get('priority', 'normal')
+        team = (ticket or {}).get('team')
+        owner_label = TEAM_LABELS.get(team, words(team)) if team else None
+        holder, headline, action_label = 'ai', 'completed', None
+        if case['issue_type'] in ('voice_call', 'voice_info'):
+            title = 'Guest call'
+        next_action = 'Completed'
+        summary = case['summary'] or f"The {issue} request was completed."
+        reply = None
+    elif ticket:
         priority, team = ticket['priority'], ticket['team']
         team_label = TEAM_LABELS.get(team, words(team))
         holder, headline, action_label = 'person', 'not solved in the chat' if chat else 'not solved on the call', 'Take the ticket'
@@ -174,7 +185,7 @@ def board_case(detail, booking, flat, city, book, zone, now=None):
         'city': CITIES.get(city, city),
         'holder': holder,
         'urgency': URGENCY.get(priority, 'Medium'),
-        'due': ('live chat' if chat else 'live call') if holder == 'ai' else DUE.get(priority, 'today'),
+        'due': 'completed' if resolved else ('live chat' if chat else 'live call') if holder == 'ai' else DUE.get(priority, 'today'),
         'owner': {'team': team, 'label': owner_label if ticket else TEAM_LABELS.get(team, words(team))} if team else None,
         'summary': summary,
         'next_action': next_action,

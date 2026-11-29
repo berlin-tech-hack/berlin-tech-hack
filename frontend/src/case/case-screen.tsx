@@ -27,6 +27,7 @@ export function CaseScreen(props: {
   readonly related: ReadonlyArray<Case>
   readonly teams: Record<TeamKey, string>
   readonly now: ClockMinutes
+  readonly completedAt: string | null
   readonly decision: Decision | null
   readonly onBoard: () => void
   readonly onDecide: (decision: Decision) => void
@@ -41,7 +42,7 @@ export function CaseScreen(props: {
         <XIcon />
       </Button>
       <div className="flex h-full flex-col overflow-auto px-10 pt-8">
-        <CaseView c={props.c} related={props.related} teams={props.teams} now={props.now} decision={props.decision} onDecide={props.onDecide} onUndo={props.onUndo} onTick={props.onTick} onReply={props.onReply} />
+        <CaseView c={props.c} related={props.related} teams={props.teams} now={props.now} completedAt={props.completedAt} decision={props.decision} onDecide={props.onDecide} onUndo={props.onUndo} onTick={props.onTick} onReply={props.onReply} />
       </div>
     </article>
   )

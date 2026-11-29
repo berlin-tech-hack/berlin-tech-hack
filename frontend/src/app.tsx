@@ -72,10 +72,10 @@ export function App({ snapshot: bundled }: { readonly snapshot: Snapshot }) {
       ]
     : []
   const opened = state.view._tag === "Case" ? state.view : null
-  const openCase = opened ? cases.find((c) => c.id === opened.id) : undefined
-  const openIsLive = openCase
-    ? liveCases.some((c) => c.id === openCase.id)
-    : false
+  const completedItem = opened ? handled.find((item) => item.case?.id === opened.id) : undefined
+  const openCase = opened ? cases.find((c) => c.id === opened.id) ?? completedItem?.case : undefined
+  const openIsCompleted = Boolean(completedItem)
+  const openIsLive = openCase && !openIsCompleted ? liveCases.some((c) => c.id === openCase.id) : false
 
   return (
     <div className="flex h-dvh">
@@ -121,9 +121,11 @@ export function App({ snapshot: bundled }: { readonly snapshot: Snapshot }) {
                 )}
                 teams={snapshot.teams}
                 now={now}
+                completedAt={completedItem?.at ?? null}
                 decision={decisions[openCase.id] ?? null}
                 onBoard={() => dispatch({ _tag: "BoardOpened" })}
                 onDecide={(decision) => {
+                  if (openIsCompleted) return
                   // A live case's step moves its ticket on the backend; a board case saves the decision itself.
                   if (openIsLive) {
                     void advanceCase(openCase.id, state.seat.person).finally(
@@ -147,6 +149,7 @@ export function App({ snapshot: bundled }: { readonly snapshot: Snapshot }) {
                   ).finally(refreshBoard)
                 }}
                 onUndo={() => {
+                  if (openIsCompleted) return
                   if (openIsLive || !board.saved)
                     return dispatch({ _tag: "DecisionUndone", id: openCase.id })
                   void decideCase(openCase.id, null, state.seat.person).finally(
@@ -154,7 +157,7 @@ export function App({ snapshot: bundled }: { readonly snapshot: Snapshot }) {
                   )
                 }}
                 onTick={
-                  board.saved && !openIsLive
+                  board.saved && !openIsLive && !openIsCompleted
                     ? (taskId, done) => {
                         // Written like the scripted ticks, "Lena, 09:04", on the replayed day's clock.
                         const by = done
@@ -170,7 +173,7 @@ export function App({ snapshot: bundled }: { readonly snapshot: Snapshot }) {
                     : null
                 }
                 onReply={
-                  openIsLive || board.saved
+                  !openIsCompleted && (openIsLive || board.saved)
                     ? async (text, sms) => {
                         const outcome = await sendReply(
                           openCase.id,

@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { liveCaseSchema, toCase } from "@/api/cases"
+import type { CaseId } from "@/domain/case"
 import type { Handled } from "@/domain/snapshot"
 
 const feed = z.object({
@@ -10,6 +12,7 @@ const feed = z.object({
       at: z.string(),
       text: z.string(),
       flat: z.string(),
+      case: liveCaseSchema.nullable().optional(),
     }),
   ),
 })
@@ -20,7 +23,13 @@ export async function loadHandled(signal?: AbortSignal): Promise<ReadonlyArray<H
   if (!response.ok) throw new Error(`Handled feed returned ${response.status}`)
   const parsed = feed.safeParse(await response.json())
   if (!parsed.success) throw new Error("Handled feed returned invalid data")
-  return parsed.data.items.map(({ at, text, flat }) => ({ at, text, flat }))
+  return parsed.data.items.map(({ id, at, text, flat, case: completed }) => ({
+    id: id as CaseId,
+    at,
+    text,
+    flat,
+    case: completed ? toCase(completed) : null,
+  }))
 }
 
 /** Put live results first while preserving the static demo entries as an offline fallback. */

@@ -687,5 +687,8 @@ class Operations:
                 'at':resolved.strftime('%H:%M'),
                 'text':text,
                 'flat':flat,
+                # Done today is still an audit trail: keep the safe staff read model so the
+                # operator can reopen the completed case and read the past conversation.
+                'case':self._board_case(case['id'],zone),
             })
         return {'ok':True,'date':target.isoformat(),'items':items}

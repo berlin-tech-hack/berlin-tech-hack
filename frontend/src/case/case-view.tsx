@@ -51,6 +51,7 @@ export function CaseView(props: {
   readonly related: ReadonlyArray<Case>
   readonly teams: Record<TeamKey, string>
   readonly now: ClockMinutes
+  readonly completedAt: string | null
   readonly decision: Decision | null
   readonly onDecide: (decision: Decision) => void
   readonly onUndo: () => void
@@ -64,7 +65,8 @@ export function CaseView(props: {
   // Messages already shown as the guest's words are left out of the activity, so nothing is read twice.
   const shown = new Set(said.map((s) => s.message))
   const history = c.messages.filter((m) => !shown.has(m)).toReversed()
-  const status = [c.urgency, whoseMove(c, props.teams, decision), c.foundBy === "data" ? "Found by AI" : null].filter(Boolean)
+  const completed = props.completedAt !== null
+  const status = [c.urgency, completed ? null : whoseMove(c, props.teams, decision), c.foundBy === "data" ? "Found by AI" : null].filter(Boolean)
   const liveCall = Due.isLiveCall(c.due)
 
   return (
@@ -76,15 +78,21 @@ export function CaseView(props: {
             Live call · details update automatically
           </div>
         )}
+        {completed && (
+          <div className="mb-3 flex w-fit items-center gap-2 rounded-full bg-brand/55 px-3 py-1.5 text-xs font-medium">
+            <span aria-hidden="true">✓</span>
+            Completed · {props.completedAt}
+          </div>
+        )}
         <div className="text-xs text-muted-foreground">
           {c.flat} · {guestNames(c)}
         </div>
         <h2 className="mt-1.5 text-2xl leading-tight">{c.title}</h2>
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-          <DueMark due={c.due} now={props.now} prefix="Due " />
-          {status.map((part) => (
+          {!completed && <DueMark due={c.due} now={props.now} prefix="Due " />}
+          {status.map((part, index) => (
             <span key={part} className="flex items-center gap-2">
-              <span className="text-muted-foreground/50">·</span>
+              {(!completed || index > 0) && <span className="text-muted-foreground/50">·</span>}
               {part}
             </span>
           ))}
@@ -116,20 +124,20 @@ export function CaseView(props: {
                   <div className="inline-block max-w-prose rounded-2xl rounded-tl-md bg-muted px-4 py-3 text-sm leading-relaxed">{message.text}</div>
                 </div>
               ))}
-              <DecisionBlock next={c.next} decision={decision} onDecide={props.onDecide} onUndo={props.onUndo} />
+              {!completed && <DecisionBlock next={c.next} decision={decision} onDecide={props.onDecide} onUndo={props.onUndo} />}
             </div>
             <Changes changes={c.changes} />
             <Activity messages={history} justNow={outcome?.activity ?? null} />
           </div>
           <div className="space-y-8">
-            <CopilotPanel caseId={c.id} teams={props.teams} onUse={(text) => setPicked((p) => ({ text, n: (p?.n ?? 0) + 1 }))} />
+            {!completed && <CopilotPanel caseId={c.id} teams={props.teams} onUse={(text) => setPicked((p) => ({ text, n: (p?.n ?? 0) + 1 }))} />}
             <Todos tasks={tasksAfter(c, decision)} teams={props.teams} onTick={props.onTick} />
             <Details c={c} related={props.related} />
           </div>
         </div>
       </div>
 
-      <ReplyDock guests={c.guests} draft={outcome?.reply ?? c.draft} picked={picked} onSend={props.onReply} />
+      {!completed && <ReplyDock guests={c.guests} draft={outcome?.reply ?? c.draft} picked={picked} onSend={props.onReply} />}
     </div>
   )
 }
