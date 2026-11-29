@@ -6,7 +6,8 @@ from datetime import date, datetime, time as clock_time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from case_store import CaseStoreError
 from playbooks import escalation_policy, outcome_policy, playbook as get_playbook, render_step
-from staff_view import board_case
+from sms import send_sms
+from staff_view import TEAM_LABELS, board_case
 
 # Explicitly reviewed guest-safe summaries of specific source revisions. No raw
 # knowledge articles, access codes, staff contacts, or future scenarios returned.
@@ -29,8 +30,8 @@ def err(msg, code=None, **details):
     return result
 
 class Operations:
-    def __init__(self, repo, snapshot_date, case_store=None):
-        self.repo=repo
+    def __init__(self, repo, snapshot_date, case_store=None, sender=send_sms):
+        self.repo=repo; self.sender=sender; self.texted=set()
         parsed=datetime.fromisoformat(snapshot_date)
         if parsed.tzinfo is None: parsed=parsed.replace(tzinfo=timezone.utc)
         self.snapshot_at=parsed
@@ -398,6 +399,52 @@ class Operations:
         return {'ok':True,'created':created,'update':{'id':update['id'],'channel':update['channel'],
                 'recipient':self._masked_email(update['recipient']),'status':update['status'],'subject':update['subject']},
                 'message':'Email is queued in the demo outbox; it has not been delivered.'}
+
+    SMS_LABELS={'wifi':'Wi-Fi details','backup_access':'backup access details','ticket_summary':'ticket summary'}
+
+    def send_guest_sms(self,call_id,case_id,message_type):
+        """Text the verified guest what was just said aloud. The text is composed here, never supplied by the model."""
+        message_type=str(message_type or '').strip()
+        if message_type not in self.SMS_LABELS: return err('message_type must be wifi, backup_access or ticket_summary.',code='unsupported_message_type')
+        case_id=str(case_id or '').strip()
+        if message_type=='wifi' and not case_id:
+            booking=self._booking(call_id)
+            if not booking: return err('Verify the guest first.',code='verification_required')
+        else:
+            booking,case,failure=self._owned_case(call_id,case_id)
+            if failure: return failure
+        key=(call_id,case_id,message_type)
+        if key in self.texted:
+            return {'ok':True,'sent':True,'already_sent':True,'message':'This text was already sent in this call.'}
+        listing=booking.get('listingName') or 'your apartment'
+        if message_type=='wifi':
+            # Same gate and audit row as reading the password aloud.
+            wifi=self.wifi_credentials(call_id)
+            if not wifi['ok']: return wifi
+            text=f"Arbio: Wi-Fi at {listing}. Network: {wifi['network']} Password: {wifi['password']}"
+        elif message_type=='backup_access':
+            backup=self.backup_key(call_id,case_id)
+            if not backup['ok']: return backup
+            if not backup['available']: return err('No reviewed backup access is available to text.',code='backup_unavailable')
+            text=f"Arbio: backup entry for {listing}. {backup['location']} Code: {backup['code']}. {backup['instructions']}"
+        else:
+            ticket=(self.case_store.detail(case['id']) or {}).get('ticket')
+            if not ticket: return err('Create the ticket before texting its summary.',code='ticket_required')
+            team=TEAM_LABELS.get(ticket['team'],ticket['team'])
+            text=f"Arbio: ticket {ticket['id']} is open with {team}, {ticket['priority']} priority. {case['summary']}"
+        result=self.sender((booking.get('guest') or {}).get('phone'),text)
+        if not result['sent']:
+            return {'ok':False,'sent':False,'code':result['error'],'error':'The text could not be sent. Tell the guest you could not send one.'}
+        self.texted.add(key)
+        self._audit(call_id,booking,f'sms_sent_{message_type}',booking['unitResourceId'])
+        if case_id: self.case_store.record_event(case_id,'guest_sms_sent',message_type,{'message_type':message_type,'label':self.SMS_LABELS[message_type],'to':result['to']})
+        return {'ok':True,'sent':True,'to':result['to'],'message':'The text has been sent.'}
+
+    def text_guest(self,reservation_id,text):
+        """A staff reply as a text to the case's guest. Local staff UI only; not an MCP tool."""
+        booking=self.repo.booking(reservation_id) if reservation_id else None
+        result=self.sender(((booking or {}).get('guest') or {}).get('phone'),text) if booking else {'sent':False,'to':None,'error':'phone_unavailable'}
+        return result
 
     def case_status(self,call_id,case_id):
         _,case,failure=self._owned_case(call_id,case_id)

@@ -270,6 +270,14 @@ class CaseStore:
             if touch:
                 connection.execute('UPDATE cases SET updated_at=? WHERE id=?', (timestamp, case_id))
 
+    def record_event(self, case_id, event_type, step_id, payload):
+        """Timeline entry; the unique key makes a repeated one a no-op."""
+        with self._connect() as connection:
+            connection.execute(
+                'INSERT OR IGNORE INTO case_events(case_id,event_type,step_id,payload,created_at) VALUES (?,?,?,?,?)',
+                (case_id, event_type, step_id, json.dumps(payload, ensure_ascii=False), now()),
+            )
+
     def queue_update(self, case_id, update_type, recipient, subject, body):
         timestamp = now()
         with self._connect() as connection:

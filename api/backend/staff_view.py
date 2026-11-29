@@ -80,6 +80,8 @@ def _history(events, zone):
             lines.append({'at': at, 'who': '', 'kind': 'event', 'text': f"Ticket opened for {team}, priority {payload.get('priority')}."})
         elif kind == 'guest_update_queued':
             lines.append({'at': at, 'who': '', 'kind': 'event', 'text': 'Email confirmation queued for the guest (demo outbox, not delivered).'})
+        elif kind == 'guest_sms_sent':
+            lines.append({'at': at, 'who': '', 'kind': 'event', 'text': f"Text sent to guest: {payload.get('label')}"})
         elif kind == 'ticket_in_progress':
             lines.append({'at': at, 'who': payload.get('by', ''), 'kind': 'staff', 'text': 'Took the ticket.'})
         elif kind == 'ticket_resolved':
