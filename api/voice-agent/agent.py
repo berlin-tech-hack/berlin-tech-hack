@@ -50,7 +50,9 @@ def build_tts():
     # Preserve the direct Gradium integration verified in the telephone logs.
     tts = gradium.TTS(model_name=os.getenv('GRADIUM_MODEL', 'default'),
                       voice_id=os.getenv('GRADIUM_VOICE', '4SZHfMpw-p46Ywgs'),
-                      api_key=required('GRADIUM_API_KEY'))
+                      api_key=required('GRADIUM_API_KEY'),
+                      # Gradium's pace control: below zero speaks faster (-4 is about a fifth shorter), above zero slower.
+                      json_config={'padding_bonus': float(os.environ['GRADIUM_PADDING_BONUS'])} if os.getenv('GRADIUM_PADDING_BONUS') else None)
 
     @tts.on('metrics_collected')
     def on_metrics(metrics):
