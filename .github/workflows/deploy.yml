@@ -1,0 +1,30 @@
+name: deploy
+
+# Ships main to arbio.fabiogaliano.com. The runner lives on the server; the
+# compose files and secrets are already there, in /opt/apps/arbio/deploy.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md']
+  workflow_dispatch:
+
+concurrency: deploy-arbio
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, vps-f]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ship and restart
+        run: |
+          rsync -a --delete --exclude .git --exclude /deploy ./ /opt/apps/arbio/
+          cd /opt/apps/arbio/deploy
+          docker compose --env-file secrets.dec.env up -d --build
+          for i in $(seq 1 60); do
+            docker exec arbio-web wget -qO- http://127.0.0.1/api/board >/dev/null 2>&1 && exit 0
+            sleep 2
+          done
+          docker logs --tail 40 arbio-api; exit 1
+      - name: Prune
+        if: always()
+        run: docker image prune -f && docker builder prune -f --reserved-space 3g
