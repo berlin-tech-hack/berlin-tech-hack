@@ -23,9 +23,10 @@ log = logging.getLogger('arbio-voice')
 # arrives independently from MCP tool calls, so a plainly reported supported
 # problem can deterministically create the case the board and transcript need.
 FAILURE = r"(?:not work(?:ing)?|(?:doesn|isn)['’]?t work(?:ing)?|won['’]?t (?:connect|enter|open|unlock)|can(?:not|'t) (?:use|connect|enter|open|unlock)|unable to (?:use|connect|enter|open|unlock)|down|offline|broken|problem|issue|missing|no\s+)"
+# Each pattern needs a word that says something is wrong: "What time is the cleaning?" is a question, not a complaint.
 ISSUES = (
-    ('noise', re.compile(r'\b(?:noise|noisy|loud|neighbou?r|construction noise|lärm|laut)\b', re.I)),
-    ('cleaning', re.compile(r'\b(?:dirty|unclean|not cleaned|cleaning|mould|mold|pest|cockroach|bedbugs?|towels? missing|bedding missing|schmutzig)\b', re.I)),
+    ('noise', re.compile(r'\b(?:noise|noisy|loud|lärm|laut)\b', re.I)),
+    ('cleaning', re.compile(r'\b(?:dirty|unclean|not cleaned|mould|mold|pest|cockroach|bedbugs?|towels? missing|bedding missing|schmutzig)\b', re.I)),
     ('access', re.compile(r"\b(?:locked out|lockout|key missing|keypad|smart ?lock|door code|entry code|door|lock|key|tür|schloss|schlüssel)\b.{0,60}" + FAILURE, re.I)),
     ('heating', re.compile(r"\b(?:heating|heat|hot water|boiler|radiator|thermostat|heizung|warmwasser)\b.{0,60}" + FAILURE + r'|\b(?:no heating|no heat|no hot water|cold apartment|heizung kalt)\b', re.I)),
     ('wifi', re.compile(r"\b(?:wi-?fi|wifi|internet|wlan|router|network)\b.{0,60}" + FAILURE + r'|\b(?:no internet|kein internet|wlan geht nicht)\b', re.I)),

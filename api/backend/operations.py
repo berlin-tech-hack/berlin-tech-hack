@@ -45,6 +45,8 @@ class Operations:
         # A successful read tool becomes a completed dashboard record only
         # after the assistant has actually spoken its answer; the value is its "Done today" line.
         self.pending_answers={}
+        # Set by the server once the board exists: a known building-wide cause answers a guest before any playbook starts.
+        self.incidents=None; self.incidents_told=set()
     def verify(self, call_id, booking_reference, last_name):
         if call_id in self.sessions and self.sessions[call_id][1]>time.monotonic():
             return err('Already verified for this call; cannot switch reservations.')
@@ -395,6 +397,8 @@ class Operations:
         if not chain: return err('Apartment data unavailable.',code='apartment_unavailable')
         profile=chain[0].get('profile') or {}; wifi=profile.get('wifiDetails') or {}
         current=self.case_store.get_case(self.call_cases.get(call_id,''))
+        incident=self.incidents.find(booking['unitResourceId'],issue_type) if self.incidents else None
+        if incident: return self._known_incident(call_id,booking,current,incident)
         case=self._promote(current,booking,book)
         if case: created=True
         else:
@@ -416,6 +420,23 @@ class Operations:
             'next_step':next_step,
             'note':note,
         }
+
+    def _known_incident(self,call_id,booking,current,incident):
+        """The board already knows why: answer with the cause instead of starting a playbook and a second ticket."""
+        first=(booking.get('guest') or {}).get('firstName') or 'the guest'
+        where='in the chat' if call_id in self.chats else 'on the call'
+        if (call_id,incident['case_id']) not in self.incidents_told:
+            self.incidents_told.add((call_id,incident['case_id']))
+            book={'issue_type':'known_incident','id':'known_incident_answer','version':1}
+            case=self._promote(current,booking,book)
+            if not case: case,_=self.case_store.create_case(booking['resourceId'],booking['unitResourceId'],book,call_id,'chat' if call_id in self.chats else None)
+            self.case_store.resolve_case(case['id'],f"Known building problem explained to {first} {where}")
+            self.call_cases[call_id]=case['id']
+            self.incidents.told(incident,first,where)
+        instruction=(f"This is already known and is not a fault in the guest's flat: {incident['cause']}. Tell the guest exactly that, "
+                     'apologise that nobody told them earlier, and say the team is on it. Do not troubleshoot and do not open a ticket.')
+        return {'ok':True,'created':False,'known_incident':{'cause':incident['cause'],'board_case':incident['case_id']},
+                'next_step':None,'guest_instruction':instruction,'note':instruction}
 
     def record_case_step(self,call_id,case_id,step_id,outcome,notes=''):
         booking,case,failure=self._owned_case(call_id,case_id)
